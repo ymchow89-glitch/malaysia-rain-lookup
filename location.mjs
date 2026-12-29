@@ -44,8 +44,48 @@ const NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org/search";
 const NOMINATIM_REVERSE_URL = "https://nominatim.openstreetmap.org/reverse";
 const GEOCODING_FALLBACK_URL = "https://geocoding-api.open-meteo.com/v1/search";
 const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
+const ENSEMBLE_URL = "https://ensemble-api.open-meteo.com/v1/ensemble";
 const ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive";
 const DAY_MS = 86_400_000;
+
+export const COMPARISON_MODELS = Object.freeze([
+  Object.freeze({
+    key: "best_match",
+    label: "Open-Meteo best_match",
+    shortLabel: "best_match",
+    badge: "主参考",
+    subtitle: "自动优选区域高分辨率模型",
+    isPrimary: true,
+    hasPop: true,
+  }),
+  Object.freeze({
+    key: "google_weathernext3_ensemble_mean",
+    label: "Google WeatherNext 3",
+    shortLabel: "WeatherNext 3",
+    badge: "AI 集合均值",
+    subtitle: "64 成员集合均值 · 仅降水四项",
+    isPrimary: false,
+    hasPop: false,
+  }),
+  Object.freeze({
+    key: "ecmwf_ifs025",
+    label: "ECMWF IFS 025",
+    shortLabel: "ECMWF IFS",
+    badge: "欧洲中心",
+    subtitle: "物理数值预报模型",
+    isPrimary: false,
+    hasPop: true,
+  }),
+  Object.freeze({
+    key: "gfs_seamless",
+    label: "GFS seamless",
+    shortLabel: "GFS",
+    badge: "美国 NOAA",
+    subtitle: "全球数值预报模型",
+    isPrimary: false,
+    hasPop: true,
+  }),
+]);
 
 const TRADITIONAL_TO_SIMPLIFIED_PAIRS = Object.freeze([
   ["馬來西亞", "马来西亚"],
@@ -525,6 +565,34 @@ export function buildArchiveUrl(place) {
   return url.toString();
 }
 
+export function buildWeatherNext3Url(place) {
+  const { latitude, longitude } = placeCoordinates(place);
+  const url = new URL(ENSEMBLE_URL);
+  url.search = new URLSearchParams({
+    latitude: String(latitude),
+    longitude: String(longitude),
+    timezone: LOCATION_CONFIG.timezone,
+    forecast_days: String(LOCATION_CONFIG.forecastDaysAvailable),
+    daily: "precipitation_sum",
+    models: "google_weathernext3_ensemble_mean",
+  }).toString();
+  return url.toString();
+}
+
+export function buildComparisonForecastUrl(place) {
+  const { latitude, longitude } = placeCoordinates(place);
+  const url = new URL(FORECAST_URL);
+  url.search = new URLSearchParams({
+    latitude: String(latitude),
+    longitude: String(longitude),
+    timezone: LOCATION_CONFIG.timezone,
+    forecast_days: String(LOCATION_CONFIG.forecastDaysAvailable),
+    daily: "precipitation_sum,precipitation_probability_max",
+    models: "ecmwf_ifs025,gfs_seamless",
+  }).toString();
+  return url.toString();
+}
+
 export function weatherCodeZh(code) {
   const value = toFiniteNumber(code);
   if (value === null) return "—";
@@ -897,13 +965,214 @@ export async function searchMalaysiaPlaces(value, { fetchImpl = globalThis.fetch
   return [];
 }
 
+function alignDailySeries(targetDates, times, precipValues, popValues = null) {
+  if (!Array.isArray(times) || !Array.isArray(precipValues) || times.length !== precipValues.length) {
+    return null;
+  }
+  const indexByDate = new Map();
+  for (let i = 0; i < times.length; i += 1) {
+    if (isDateOnly(times[i])) indexByDate.set(times[i], i);
+  }
+  const days = [];
+  for (const date of targetDates) {
+    const idx = indexByDate.get(date);
+    if (idx === undefined) return null;
+    const mm = toFiniteNumber(precipValues[idx]);
+    if (mm === null) return null;
+    const pop = Array.isArray(popValues) ? toFiniteNumber(popValues[idx]) : null;
+    days.push({
+      date,
+      precipitationMm: roundTo(mm, 2),
+      popMaxPct: pop === null ? null : roundTo(pop, 1),
+      isRainDay: mm >= LOCATION_CONFIG.rainyDayMm,
+    });
+  }
+  return days;
+}
+
+function summarizeModelEvaluation(meta, days, baselineTotals, { fallbackNotice = "" } = {}) {
+  const evaluation = evaluateDrySpell({
+    dates: days.map((day) => day.date),
+    precipitation: days.map((day) => day.precipitationMm),
+    popMax: days.map((day) => day.popMaxPct),
+    baselineTotals,
+  });
+  const popMissing = !evaluation.pop_complete;
+  const baselineMissing = baselineTotals.length < LOCATION_CONFIG.minimumBaselineWindows;
+  const comparableCriteriaTotal = evaluation.criteria_total - (popMissing ? 1 : 0) - (baselineMissing ? 1 : 0);
+  const noteParts = [];
+  if (fallbackNotice) noteParts.push(fallbackNotice);
+  else if (!meta.hasPop) noteParts.push("该模型不提供降雨概率，最多按 4 项对比");
+  else if (popMissing) noteParts.push("降雨概率有缺失，按可比项展示");
+  return {
+    key: meta.key,
+    label: meta.label,
+    shortLabel: meta.shortLabel,
+    badge: meta.badge,
+    subtitle: meta.subtitle,
+    isPrimary: meta.isPrimary,
+    hasPop: meta.hasPop && !popMissing,
+    available: true,
+    error: "",
+    notice: noteParts.join("；"),
+    days,
+    total_mm: evaluation.total_mm,
+    rainy_days: evaluation.rainy_days,
+    max_dry_streak_days: evaluation.max_dry_streak_days,
+    pop_max_pct: evaluation.pop_max_pct,
+    history_percentile: evaluation.history_percentile,
+    criteria_met: evaluation.criteria_met,
+    criteria_total: evaluation.criteria_total,
+    comparable_criteria_total: Math.max(0, comparableCriteriaTotal),
+    status: evaluation.status,
+  };
+}
+
+function unavailableModelEntry(meta, errorMessage) {
+  return {
+    key: meta.key,
+    label: meta.label,
+    shortLabel: meta.shortLabel,
+    badge: meta.badge,
+    subtitle: meta.subtitle,
+    isPrimary: meta.isPrimary,
+    hasPop: false,
+    available: false,
+    error: errorMessage || "本次未获取到数据",
+    notice: "",
+    days: [],
+    total_mm: null,
+    rainy_days: null,
+    max_dry_streak_days: null,
+    pop_max_pct: null,
+    history_percentile: null,
+    criteria_met: null,
+    criteria_total: 5,
+    comparable_criteria_total: 0,
+    status: "UNKNOWN",
+  };
+}
+
+export function buildModelComparison({
+  targetDates,
+  bestMatchDays,
+  weatherNext3Payload = null,
+  weatherNext3Error = "",
+  comparisonPayload = null,
+  comparisonError = "",
+  baselineTotals = [],
+}) {
+  const validBaseline = Array.isArray(baselineTotals) ? baselineTotals : [];
+  const models = [];
+
+  const primaryMeta = COMPARISON_MODELS[0];
+  models.push(summarizeModelEvaluation(primaryMeta, bestMatchDays, validBaseline));
+
+  const wn3Meta = COMPARISON_MODELS[1];
+  if (weatherNext3Payload?.daily) {
+    const wn3Days = alignDailySeries(
+      targetDates,
+      weatherNext3Payload.daily.time,
+      weatherNext3Payload.daily.precipitation_sum,
+      null,
+    );
+    if (wn3Days) {
+      models.push(summarizeModelEvaluation(wn3Meta, wn3Days, validBaseline));
+    } else {
+      models.push(unavailableModelEntry(wn3Meta, "返回日期不完整，未能对齐 15 天窗口"));
+    }
+  } else {
+    models.push(unavailableModelEntry(wn3Meta, weatherNext3Error || "WeatherNext 3 暂时不可用"));
+  }
+
+  for (const key of ["ecmwf_ifs025", "gfs_seamless"]) {
+    const meta = COMPARISON_MODELS.find((item) => item.key === key);
+    const daily = comparisonPayload?.daily;
+    if (daily) {
+      const precip = daily[`precipitation_sum_${key}`];
+      const pop = daily[`precipitation_probability_max_${key}`];
+      const aligned = alignDailySeries(targetDates, daily.time, precip, pop);
+      if (aligned) {
+        models.push(summarizeModelEvaluation(meta, aligned, validBaseline));
+      } else {
+        models.push(unavailableModelEntry(meta, "返回日期不完整，未能对齐 15 天窗口"));
+      }
+    } else {
+      models.push(unavailableModelEntry(meta, comparisonError || `${meta.shortLabel} 暂时不可用`));
+    }
+  }
+
+  const available = models.filter((model) => model.available && typeof model.total_mm === "number");
+  const totals = available.map((model) => model.total_mm);
+  const minTotal = totals.length ? roundTo(Math.min(...totals), 1) : null;
+  const maxTotal = totals.length ? roundTo(Math.max(...totals), 1) : null;
+  const avgTotal = totals.length ? roundTo(totals.reduce((sum, v) => sum + v, 0) / totals.length, 1) : null;
+  const spreadMm = totals.length >= 2 ? roundTo(maxTotal - minTotal, 1) : 0;
+  const spreadRatio = avgTotal !== null && avgTotal > 0 ? spreadMm / avgTotal : 0;
+
+  const statusSet = new Set(available.map((model) => model.status));
+  const alertCount = available.filter((model) => model.status === "ALERT").length;
+  const watchCount = available.filter((model) => model.status === "WATCH").length;
+  const normalCount = available.filter((model) => model.status === "NORMAL").length;
+
+  const primary = models[0];
+  const wn3 = models.find((model) => model.key === "google_weathernext3_ensemble_mean");
+  const primaryVsWn3DiffMm = wn3?.available && typeof primary.total_mm === "number"
+    ? roundTo(wn3.total_mm - primary.total_mm, 1)
+    : null;
+
+  let agreement = "单模型";
+  let agreementTone = "neutral";
+  if (available.length >= 2) {
+    const sameStatus = statusSet.size === 1;
+    if (sameStatus && spreadMm <= 25 && spreadRatio <= 0.45) {
+      agreement = "高度一致";
+      agreementTone = "high";
+    } else if (sameStatus && (spreadMm <= 45 || spreadRatio <= 0.45)) {
+      agreement = "大致一致";
+      agreementTone = "medium";
+    } else if (sameStatus) {
+      agreement = "状态一致，但雨量有分歧";
+      agreementTone = "low";
+    } else if (spreadMm <= 45 || spreadRatio <= 0.45) {
+      agreement = "雨量接近，但状态有分歧";
+      agreementTone = "low";
+    } else {
+      agreement = "存在较大分歧";
+      agreementTone = "low";
+    }
+  }
+
+  return {
+    models,
+    consensus: {
+      available_count: available.length,
+      total_models: models.length,
+      min_total_mm: minTotal,
+      max_total_mm: maxTotal,
+      avg_total_mm: avgTotal,
+      spread_mm: spreadMm,
+      primary_vs_wn3_diff_mm: primaryVsWn3DiffMm,
+      alert_count: alertCount,
+      watch_count: watchCount,
+      normal_count: normalCount,
+      agreement,
+      agreement_tone: agreementTone,
+    },
+  };
+}
+
 export async function fetchLocationOutlook(place, { fetchImpl = globalThis.fetch, signal } = {}) {
   if (!place || !String(place.name ?? "").trim()) throw new Error("地点信息不完整。");
-  const [forecastResult, archiveResult] = await Promise.allSettled([
+  const [forecastResult, archiveResult, wn3Result, comparisonResult] = await Promise.allSettled([
     requestJson(buildForecastUrl(place), { fetchImpl, signal, label: "天气预报" }),
     requestJson(buildArchiveUrl(place), { fetchImpl, signal, label: "历史同期数据" }),
+    requestJson(buildWeatherNext3Url(place), { fetchImpl, signal, label: "WeatherNext 3 集合均值" }),
+    requestJson(buildComparisonForecastUrl(place), { fetchImpl, signal, label: "多模型对比预报" }),
   ]);
   if (forecastResult.status === "rejected") throw forecastResult.reason;
+  if (wn3Result.status === "rejected" && isAbortError(wn3Result.reason)) throw wn3Result.reason;
+  if (comparisonResult.status === "rejected" && isAbortError(comparisonResult.reason)) throw comparisonResult.reason;
 
   let forecast;
   try {
@@ -929,11 +1198,22 @@ export async function fetchLocationOutlook(place, { fetchImpl = globalThis.fetch
     warning = `历史同期数据暂时不可用（${archiveResult.reason?.message || "请求失败"}），本次只计算前四项判据。`;
   }
 
+  const baselineTotals = baseline.available ? baseline.totals : [];
   const evaluation = evaluateDrySpell({
     dates: forecast.days.map((day) => day.date),
     precipitation: forecast.days.map((day) => day.precipitationMm),
     popMax: forecast.days.map((day) => day.popMaxPct),
-    baselineTotals: baseline.available ? baseline.totals : [],
+    baselineTotals,
+  });
+
+  const modelComparison = buildModelComparison({
+    targetDates: forecast.days.map((day) => day.date),
+    bestMatchDays: forecast.days,
+    weatherNext3Payload: wn3Result.status === "fulfilled" ? wn3Result.value : null,
+    weatherNext3Error: wn3Result.status === "rejected" ? (wn3Result.reason?.message || "请求失败") : "",
+    comparisonPayload: comparisonResult.status === "fulfilled" ? comparisonResult.value : null,
+    comparisonError: comparisonResult.status === "rejected" ? (comparisonResult.reason?.message || "请求失败") : "",
+    baselineTotals,
   });
 
   return {
@@ -945,6 +1225,7 @@ export async function fetchLocationOutlook(place, { fetchImpl = globalThis.fetch
     current: forecast.current,
     ...evaluation,
     baseline,
+    modelComparison,
     warning,
   };
 }
