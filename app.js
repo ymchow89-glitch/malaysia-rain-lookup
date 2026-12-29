@@ -538,14 +538,14 @@ function renderModelComparisonHtml(modelComparison, activeKey) {
     <div class="model-consensus" data-tone="${escapeHtml(agreementTone)}">
       <div class="model-consensus-main">
         <span class="model-consensus-pill" data-tone="${escapeHtml(agreementTone)}">${escapeHtml(consensus.agreement || "单模型")}</span>
-        <strong>${consensus.available_count || 0}/${consensus.total_models || 4} 个模型可用</strong>
+        <strong>${consensus.available_count || 0}/${models.length} 个模型可用</strong>
         <span>15 天均值 <b>${escapeHtml(formatNumber(consensus.avg_total_mm))} mm</b></span>
         <span>区间 <b>${escapeHtml(rangeText)}</b></span>
       </div>
       <span class="model-consensus-diff">${escapeHtml(deltaText)}</span>
     </div>
     <p class="model-consensus-note">共识是速读辅助：比较各模型的少雨状态和 15 天累计雨量；主判定仍以上方 best_match 的五项判据为准。</p>
-    <div class="model-compare-list" role="group" aria-label="四个天气模型 15 天预报对比">${rowsHtml}</div>`;
+    <div class="model-compare-list" role="group" aria-label="${models.length} 个天气模型的 15 天预报对比">${rowsHtml}</div>`;
 }
 
 function getActiveDaysModel(report) {
@@ -689,7 +689,7 @@ function renderLocationReport(report) {
         <div class="location-days-list" role="list">${daysHtml}</div>
       </div>
       <p class="location-history-note">${escapeHtml(locationHistoryNote(report))}</p>
-      <p class="location-credit">地点搜索：OpenStreetMap Nominatim（有匹配时优先），无结果时回退 Open-Meteo 地名库；坐标也可来自经纬度输入、Google Maps 链接解析或 Leaflet + OpenStreetMap 地图选点（Google 链接仅在浏览器本地提取坐标，不调用 Google API）。预报与历史：Open-Meteo best_match（主判据）、Google DeepMind WeatherNext 3 集合均值（经 Open-Meteo Ensemble API）、ECMWF IFS 025、GFS seamless 与 ERA5 再分析。数据为模型或格点估算，不是当地雨量计实测。生成于 ${escapeHtml(formatMYT(report.fetchedAt))} MYT。</p>
+      <p class="location-credit">地点搜索：OpenStreetMap Nominatim（有匹配时优先），无结果时回退 Open-Meteo 地名库；坐标也可来自经纬度输入、Google Maps 链接解析或 Leaflet + OpenStreetMap 地图选点（Google 链接仅在浏览器本地提取坐标，不调用 Google API）。预报与历史：Open-Meteo best_match（主判据）、Google DeepMind WeatherNext 3 集合均值（经 Open-Meteo Ensemble API）、ECMWF IFS 025 与 ERA5 再分析。数据为模型或格点估算，不是当地雨量计实测。生成于 ${escapeHtml(formatMYT(report.fetchedAt))} MYT。</p>
     </div>`;
   result.hidden = false;
   bindDaysScrollControls();

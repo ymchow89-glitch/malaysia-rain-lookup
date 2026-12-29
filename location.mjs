@@ -47,6 +47,7 @@ const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
 const ENSEMBLE_URL = "https://ensemble-api.open-meteo.com/v1/ensemble";
 const ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive";
 const DAY_MS = 86_400_000;
+const COMPARISON_FORECAST_KEYS = Object.freeze(["ecmwf_ifs025"]);
 
 export const COMPARISON_MODELS = Object.freeze([
   Object.freeze({
@@ -73,15 +74,6 @@ export const COMPARISON_MODELS = Object.freeze([
     shortLabel: "ECMWF IFS",
     badge: "欧洲中心",
     subtitle: "物理数值预报模型",
-    isPrimary: false,
-    hasPop: true,
-  }),
-  Object.freeze({
-    key: "gfs_seamless",
-    label: "GFS seamless",
-    shortLabel: "GFS",
-    badge: "美国 NOAA",
-    subtitle: "全球数值预报模型",
     isPrimary: false,
     hasPop: true,
   }),
@@ -588,7 +580,7 @@ export function buildComparisonForecastUrl(place) {
     timezone: LOCATION_CONFIG.timezone,
     forecast_days: String(LOCATION_CONFIG.forecastDaysAvailable),
     daily: "precipitation_sum,precipitation_probability_max",
-    models: "ecmwf_ifs025,gfs_seamless",
+    models: COMPARISON_FORECAST_KEYS.join(","),
   }).toString();
   return url.toString();
 }
@@ -1085,12 +1077,16 @@ export function buildModelComparison({
     models.push(unavailableModelEntry(wn3Meta, weatherNext3Error || "WeatherNext 3 暂时不可用"));
   }
 
-  for (const key of ["ecmwf_ifs025", "gfs_seamless"]) {
+  const singleComparisonModel = COMPARISON_FORECAST_KEYS.length === 1;
+  for (const key of COMPARISON_FORECAST_KEYS) {
     const meta = COMPARISON_MODELS.find((item) => item.key === key);
     const daily = comparisonPayload?.daily;
     if (daily) {
-      const precip = daily[`precipitation_sum_${key}`];
-      const pop = daily[`precipitation_probability_max_${key}`];
+      // Open-Meteo omits the `_<model>` suffix when only one model is requested.
+      const precip = daily[`precipitation_sum_${key}`]
+        ?? (singleComparisonModel ? daily.precipitation_sum : undefined);
+      const pop = daily[`precipitation_probability_max_${key}`]
+        ?? (singleComparisonModel ? daily.precipitation_probability_max : undefined);
       const aligned = alignDailySeries(targetDates, daily.time, precip, pop);
       if (aligned) {
         models.push(summarizeModelEvaluation(meta, aligned, validBaseline));
