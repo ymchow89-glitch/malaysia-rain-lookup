@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#173f34">
+  <meta name="description" content="马来西亚地点速查：输入地名、在地图上选点，或粘贴坐标 / Google Maps 完整链接，查看当地未来 15 天的五项少雨判据。">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="全马少雨速查">
+  <meta name="format-detection" content="telephone=no">
+  <meta name="robots" content="noindex, nofollow">
+  <title>全马少雨速查 · 未来 15 天</title>
+  <link rel="canonical" href="https://ymchow89-glitch.github.io/malaysia-rain-lookup/">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:site_name" content="全马少雨速查">
+  <meta property="og:title" content="全马少雨速查 · 未来 15 天">
+  <meta property="og:description" content="输入马来西亚地名、在地图上选点，或粘贴坐标 / Google Maps 完整链接，查看当地未来 15 天的五项少雨判据。">
+  <meta property="og:url" content="https://ymchow89-glitch.github.io/malaysia-rain-lookup/">
+  <meta property="og:image" content="https://ymchow89-glitch.github.io/malaysia-rain-lookup/icons/icon-512.png">
+  <meta property="og:image:width" content="512">
+  <meta property="og:image:height" content="512">
+  <meta name="twitter:card" content="summary">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="./icons/icon-192.png" type="image/png" sizes="192x192">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="./vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="./" aria-label="全马少雨速查，回到首页">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 48 48" role="img">
+            <rect width="48" height="48" rx="15" fill="#143e32"/>
+            <circle cx="35" cy="12" r="10" fill="#2f6b56" opacity=".7"/>
+            <path d="M24 8c5 7.5 10 13 10 19.1A10 10 0 1 1 14 27.1C14 21 19 15.5 24 8Z" fill="#eebc55"/>
+            <path d="M19 28.5c.4 4 3 6.3 6.7 6.6" fill="none" stroke="#fff8e8" stroke-width="2.1" stroke-linecap="round" opacity=".85"/>
+            <circle cx="11" cy="14" r="1.7" fill="#fff8e8" opacity=".65"/>
+          </svg>
+        </span>
+        <span class="brand-copy">
+          <span class="brand-kicker">MALAYSIA · 15-DAY OUTLOOK</span>
+          <span class="brand-name">全马少雨速查</span>
+        </span>
+      </a>
+      <div class="topbar-actions">
+        <span class="connection-chip" id="connection-chip" role="status" aria-live="polite">
+          <span class="connection-dot" aria-hidden="true"></span>
+          <span id="connection-text">正在读取</span>
+        </span>
+        <button class="install-button" id="install-button" type="button" hidden>安装到手机</button>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="section location-section" id="location-section" aria-labelledby="location-title">
+        <div class="section-heading location-heading">
+          <div>
+            <p class="section-kicker">马来西亚地点速查 · 即时计算</p>
+            <h1 id="location-title">查一查马来西亚任何地点</h1>
+          </div>
+          <span class="panel-note location-badge">即时查询 · 联网获取最新数据</span>
+        </div>
+        <p class="section-intro location-intro">输入城市、新村、镇名或地址，也可以直接在地图上选点，或粘贴坐标 / Google Maps 完整链接；确定精确经纬度后，即可用五项判据查看当地未来 15 天的少雨信号。</p>
+        <div class="panel location-panel">
+          <form class="location-search" id="location-form" role="search" novalidate>
+            <label class="location-label" for="location-input">地点名称、坐标或 Google Maps 链接 <span>支持中文、英文、马来文地名或十进制经纬度，仅限马来西亚</span></label>
+            <div class="location-search-row">
+              <div class="location-input-wrap">
+                <svg class="location-search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m15.6 15.6 4.6 4.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                <input id="location-input" name="location" type="search" placeholder="例如：新山、5.41410, 103.58590 或 Google Maps 链接" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" maxlength="2048" aria-describedby="location-help location-status">
+              </div>
+              <button class="primary-button location-submit" id="location-submit" type="submit"><span id="location-submit-label">查询</span></button>
+              <button class="secondary-button location-reset" id="location-reset" type="button" hidden>清除</button>
+            </div>
+            <p class="location-help" id="location-help">只在提交时搜索，不会随着输入自动请求。地名有多个候选时请按详细地址确认；坐标也可直接输入“5.41410, 103.58590”。Google Maps 短链（maps.app.goo.gl）无法在静态页面解析，请打开后复制完整网址，或在下方地图直接选点。</p>
+          </form>
+          <div class="location-status" id="location-status" role="status" aria-live="polite" hidden></div>
+          <div class="location-candidates" id="location-candidates" hidden></div>
+          <div class="location-map-block" id="location-map-block">
+            <div class="location-map-head">
+              <div>
+                <h3>或者直接在地图上选点</h3>
+                <p id="location-map-help">点击地图或拖动图钉，取得该处的精准经纬度；点“用此坐标查询”即可查看少雨速查。地图可放大、缩小和拖动。</p>
+              </div>
+              <span class="location-map-source">Leaflet · OpenStreetMap</span>
+            </div>
+            <div class="location-map" id="location-map" role="application" aria-label="马来西亚地图：点击或拖动图钉，选择要查询的具体位置" aria-describedby="location-map-help location-map-readout"></div>
+            <div class="location-map-footer">
+              <p class="location-map-readout" id="location-map-readout" role="status" aria-live="polite"><span id="location-map-coordinate">尚未选点</span><small id="location-map-hint">放大后可点选更具体的位置；坐标保留 5 位小数（约 1 米精度）。</small></p>
+              <button class="secondary-button location-map-apply" id="location-map-apply" type="button" hidden>用此坐标查询</button>
+            </div>
+            <p class="location-map-fallback" id="location-map-fallback" hidden>地图组件暂时无法加载。仍可在地名框直接输入“纬度, 经度”或粘贴 Google Maps 完整链接查询。</p>
+          </div>
+          <div class="location-result" id="location-result" aria-label="地点少雨速查结果" hidden></div>
+          <div class="location-empty" id="location-empty">
+            <span class="location-empty-pin" aria-hidden="true">●</span>
+            <p><strong>可以查全马各地。</strong> 例如“新山”“怡保”“Kuala Lumpur”“Kampung Baru Tras”，也可以点击上方地图，或粘贴坐标 / Google Maps 完整链接取得更精确的位置。查询时需要联网；离线时可以打开页面，但需要恢复网络后才能获取最新预报。</p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="footer-brand"><span class="footer-drop" aria-hidden="true">●</span> 全马少雨速查</div>
+      <p>地点搜索：OpenStreetMap Nominatim · Open-Meteo；地图：Leaflet · OpenStreetMap contributors。</p>
+      <p class="footer-credit">预报与历史为模型或格点估算，不是当地雨量计实测。</p>
+    </footer>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  <script src="./vendor/leaflet/leaflet.js"></script>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

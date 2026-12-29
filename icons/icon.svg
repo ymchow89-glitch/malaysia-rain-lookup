@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="都赖少雨观察图标">
+  <defs>
+    <radialGradient id="orb" cx="84%" cy="14%" r="72%">
+      <stop offset="0" stop-color="#3f8068"/>
+      <stop offset="0.56" stop-color="#1d5242"/>
+      <stop offset="1" stop-color="#103428"/>
+    </radialGradient>
+    <linearGradient id="drop" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffdc8d"/>
+      <stop offset="1" stop-color="#e9a43d"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#orb)"/>
+  <circle cx="408" cy="96" r="150" fill="#8fd0b6" opacity=".12"/>
+  <circle cx="98" cy="208" r="88" fill="#f7c66e" opacity=".09"/>
+  <path d="M256 86C310 164 376 230 376 310c0 71-54 126-120 126s-120-55-120-126c0-80 66-146 120-224Z" fill="url(#drop)"/>
+  <path d="M200 314c4 48 35 77 82 81" fill="none" stroke="#fff8e8" stroke-width="23" stroke-linecap="round" opacity=".86"/>
+  <circle cx="128" cy="144" r="16" fill="#fff8e8" opacity=".72"/>
+  <circle cx="160" cy="116" r="8" fill="#fff8e8" opacity=".45"/>
+</svg>
