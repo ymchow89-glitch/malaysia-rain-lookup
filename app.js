@@ -8,11 +8,12 @@ import {
   trimText,
 } from "./core.mjs";
 import {
-  MALAYSIA_BOUNDS,
+  MALAYSIA_VIEW_BOUNDS,
   coordinateCandidate,
   fetchLocationOutlook,
   formatCoordinatePair,
   parseCoordinateTarget,
+  reverseGeocodeMalaysia,
   searchMalaysiaPlaces,
 } from "./location.mjs";
 
@@ -51,7 +52,7 @@ function updateConnection(forceOnline) {
   const chip = $("connection-chip");
   chip.classList.toggle("is-online", online);
   chip.classList.toggle("is-offline", !online);
-  $("connection-text").textContent = online ? "在线" : "离线 · 需要联网";
+  $("connection-text").textContent = online ? "已联网" : "离线 · 需要联网";
 }
 
 function setLocationStatus(message, tone = "info") {
@@ -135,14 +136,50 @@ function revealLocationElement(element) {
   }
 }
 
+function syncUrlWithPlace(place) {
+  if (!window.history?.replaceState) return;
+  const lat = toFinite(place?.latitude);
+  const lon = toFinite(place?.longitude);
+  if (lat === null || lon === null) return;
+  const url = new URL(window.location.href);
+  url.search = "";
+  url.hash = "";
+  url.searchParams.set("lat", lat.toFixed(5));
+  url.searchParams.set("lon", lon.toFixed(5));
+  if (place?.name && place.name !== "地图选点" && place.name !== "坐标点") {
+    url.searchParams.set("name", String(place.name));
+  }
+  window.history.replaceState(null, "", url.toString());
+}
+
+function syncUrlWithQuery(query) {
+  if (!window.history?.replaceState) return;
+  const cleaned = String(query ?? "").trim();
+  if (!cleaned) return;
+  const url = new URL(window.location.href);
+  url.search = "";
+  url.hash = "";
+  url.searchParams.set("q", cleaned);
+  window.history.replaceState(null, "", url.toString());
+}
+
+function clearUrlState() {
+  if (!window.history?.replaceState) return;
+  const url = new URL(window.location.href);
+  if (!url.search && !url.hash) return;
+  url.search = "";
+  url.hash = "";
+  window.history.replaceState(null, "", url.pathname);
+}
+
 function fitLocationMapToMalaysia({ animate = false } = {}) {
   const map = state.locationMap;
   if (!map) return;
   map.invalidateSize({ animate: false, pan: false });
   map.fitBounds([
-    [MALAYSIA_BOUNDS.minLatitude, MALAYSIA_BOUNDS.minLongitude],
-    [MALAYSIA_BOUNDS.maxLatitude, MALAYSIA_BOUNDS.maxLongitude],
-  ], { padding: [18, 18], animate });
+    [MALAYSIA_VIEW_BOUNDS.minLatitude, MALAYSIA_VIEW_BOUNDS.minLongitude],
+    [MALAYSIA_VIEW_BOUNDS.maxLatitude, MALAYSIA_VIEW_BOUNDS.maxLongitude],
+  ], { padding: [10, 10], animate });
 }
 
 function initializeLocationMap() {
@@ -302,7 +339,7 @@ function renderLocationCandidates() {
   box.innerHTML = `
     <div class="location-candidates-head">
       <strong>${multiple ? `${candidates.length} 个匹配地点` : "匹配地点"}</strong>
-      <span>同名地点可能位于不同州，请按详细地址确认</span>
+      <span>仅显示马来西亚范围内地点；同名地点请按详细地址或坐标确认</span>
     </div>
     <div class="location-candidate-list" role="group" aria-label="马来西亚地点候选">
       ${candidates.map((candidate, index) => {
@@ -318,7 +355,10 @@ function renderLocationCandidates() {
               <strong>${escapeHtml(candidate.name)}</strong>
               <small>${escapeHtml(detail)}</small>
             </span>
-            <span class="location-candidate-source">${escapeHtml(locationCandidateSourceLabel(candidate))}</span>
+            <span class="location-candidate-meta">
+              <span class="location-candidate-source">${escapeHtml(locationCandidateSourceLabel(candidate))}</span>
+              <span class="location-candidate-coords">${escapeHtml(coordinates)}</span>
+            </span>
           </button>`;
       }).join("")}
     </div>`;
@@ -353,45 +393,47 @@ function locationHistoryNote(report) {
   return `历史同期：${notice}。本次只有前四项可评估，最高只能判为少雨观察，不会触发五项齐备的少雨警报。`;
 }
 
+function updateDaysScrollButtons(scroller) {
+  const prevBtn = $("days-scroll-prev");
+  const nextBtn = $("days-scroll-next");
+  if (!scroller || !prevBtn || !nextBtn) return;
+  const maxScroll = Math.max(0, scroller.scrollWidth - scroller.clientWidth);
+  const canScroll = maxScroll > 4;
+  prevBtn.hidden = !canScroll;
+  nextBtn.hidden = !canScroll;
+  prevBtn.disabled = scroller.scrollLeft <= 2;
+  nextBtn.disabled = scroller.scrollLeft >= maxScroll - 2;
+}
+
+function bindDaysScrollControls() {
+  const scroller = $("location-days-scroll");
+  const prevBtn = $("days-scroll-prev");
+  const nextBtn = $("days-scroll-next");
+  if (!scroller || !prevBtn || !nextBtn) return;
+  const step = () => Math.max(180, Math.round(scroller.clientWidth * 0.7));
+  const reduceMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+  prevBtn.addEventListener("click", () => {
+    scroller.scrollBy({ left: -step(), behavior: reduceMotion() ? "auto" : "smooth" });
+  });
+  nextBtn.addEventListener("click", () => {
+    scroller.scrollBy({ left: step(), behavior: reduceMotion() ? "auto" : "smooth" });
+  });
+  scroller.addEventListener("scroll", () => updateDaysScrollButtons(scroller), { passive: true });
+  window.requestAnimationFrame(() => updateDaysScrollButtons(scroller));
+}
+
 function renderLocationReport(report) {
   const current = report.current || {};
   const meta = statusMeta(report.status);
   const criteria = Array.isArray(report.criteria) ? report.criteria : [];
-  const baseline = report.baseline || {};
   const place = report.place || {};
-  const byId = (id) => criteria.find((criterion) => criterion.id === id);
   const met = toFinite(report.criteria_met) ?? criteria.filter((criterion) => criterion.passed).length;
   const total = toFinite(report.criteria_total) ?? 5;
   const temperature = toFinite(current.temperatureC);
   const humidity = toFinite(current.humidityPct);
   const wind = toFinite(current.windSpeedKmh);
   const nowRain = toFinite(current.precipitationMm);
-  const historyAvailable = Boolean(baseline.available);
   const placeDetail = place.detail || `${formatNumber(place.latitude, 4)}, ${formatNumber(place.longitude, 4)}`;
-
-  const metricCard = (label, value, unit, note, criterion, unavailable = false) => {
-    const tone = unavailable ? "is-unavailable" : criterion?.passed ? "is-pass" : "is-fail";
-    return `
-      <div class="location-metric ${tone}">
-        <span>${escapeHtml(label)}</span>
-        <strong>${escapeHtml(value)}<small>${escapeHtml(unit)}</small></strong>
-        <p>${escapeHtml(note)}</p>
-      </div>`;
-  };
-
-  const metrics = [
-    metricCard("15 天累计雨量", formatNumber(report.total_mm), "mm", "少雨线 < 30 mm", byId("total_lt_30")),
-    metricCard("雨日", text(report.rainy_days), "天", "日雨量 ≥ 1.0 mm", byId("rainy_days_lt_3")),
-    metricCard("最长连续无雨", text(report.max_dry_streak_days), "天", "日雨量 < 1.0 mm", byId("dry_streak_ge_7")),
-    metricCard(
-      "历史同期百分位",
-      historyAvailable ? formatNumber(report.history_percentile) : "—",
-      "百分位",
-      historyAvailable ? "ERA5 同期经验百分位" : "本次无历史基准",
-      byId("historical_low_percentile"),
-      !historyAvailable,
-    ),
-  ].join("");
 
   const criteriaHtml = criteria.map((item, index) => {
     const passed = Boolean(item.passed);
@@ -403,7 +445,7 @@ function renderLocationReport(report) {
           <span class="criterion-index">${String(index + 1).padStart(2, "0")}</span>
           <span class="criterion-state">${stateLabel}</span>
         </div>
-        <h3>${escapeHtml(text(item.label, "未命名判据"))}</h3>
+        <h4>${escapeHtml(text(item.label, "未命名判据"))}</h4>
         <p class="criterion-actual">${escapeHtml(text(item.actual_text))}</p>
         <p class="criterion-threshold">阈值：${escapeHtml(text(item.threshold_text))}</p>
       </li>`;
@@ -416,13 +458,15 @@ function renderLocationReport(report) {
     const pop = toFinite(day.popMaxPct);
     const isRain = Boolean(day.isRainDay);
     const safeMm = mm === null ? 0 : Math.max(0, mm);
-    const barHeight = Math.max(4, Math.round(4 + 26 * Math.min(1, safeMm / maxMm)));
+    const barHeight = Math.max(4, Math.round(4 + 34 * Math.min(1, safeMm / maxMm)));
     const popLabel = pop === null ? "概率 —" : `概率 ${Math.round(pop)}%`;
     const aria = `${formatDateShort(day.date)} ${formatWeekday(day.date)}，${mm === null ? "雨量缺失" : `${formatNumber(mm)} 毫米`}，${pop === null ? "降雨概率缺失" : `降雨概率 ${Math.round(pop)}%`}，${isRain ? "雨日" : "非雨日"}`;
     return `
       <div class="location-day ${isRain ? "is-rain" : ""}" role="listitem" aria-label="${escapeHtml(aria)}">
         <span class="location-day-date">${escapeHtml(formatDateShort(day.date))}<small>${escapeHtml(formatWeekday(day.date))}</small></span>
-        <span class="location-day-bar" style="height:${barHeight}px" aria-hidden="true"></span>
+        <span class="location-day-bar-track" aria-hidden="true">
+          <span class="location-day-bar" style="height:${barHeight}px"></span>
+        </span>
         <strong>${escapeHtml(formatNumber(mm))}<small>mm</small></strong>
         <span class="location-day-pop">${escapeHtml(popLabel)}</span>
       </div>`;
@@ -437,7 +481,7 @@ function renderLocationReport(report) {
     <div class="location-verdict" data-tone="${escapeHtml(meta.tone)}">
       <div class="location-verdict-main">
         <p class="location-verdict-kicker">地点速查 · ${escapeHtml(placeDetail)}</p>
-        <h3>${escapeHtml(text(place.name, "所选地点"))} · ${escapeHtml(meta.title)}</h3>
+        <h2>${escapeHtml(text(place.name, "所选地点"))} · ${escapeHtml(meta.title)}</h2>
         <p class="location-verdict-copy">${escapeHtml(locationVerdictCopy(report))}</p>
       </div>
       <div class="location-verdict-score" aria-label="${met} 项判据成立，共 ${total} 项">
@@ -458,23 +502,32 @@ function renderLocationReport(report) {
           <span>当前雨量 <b>${nowRain === null ? "—" : `${formatNumber(nowRain)} mm`}</b></span>
         </div>
       </div>
-      <div class="location-metric-grid">${metrics}</div>
       <div class="location-subhead">
-        <h4>五项少雨判据</h4>
+        <h3>五项少雨判据</h3>
         <span>${escapeHtml(formatDateShort(report.startDate))} — ${escapeHtml(formatDateShort(report.endDate))} · 15 天</span>
       </div>
       <ol class="criteria-grid location-criteria-list">${criteriaHtml}</ol>
       <div class="location-subhead location-days-head">
-        <h4>未来 15 天 · 逐日雨量</h4>
-        <span>蓝色为雨日（日雨量 ≥ 1.0 mm）</span>
+        <h3>未来 15 天 · 逐日雨量</h3>
+        <div class="location-days-tools">
+          <span class="location-days-legend" aria-hidden="true">
+            <span class="legend-chip"><i class="legend-swatch is-rain"></i>雨日 (≥1.0 mm)</span>
+            <span class="legend-chip"><i class="legend-swatch is-dry"></i>非雨日 (&lt;1.0 mm)</span>
+          </span>
+          <span class="location-days-nav">
+            <button class="days-scroll-btn" id="days-scroll-prev" type="button" aria-label="向前查看逐日雨量" hidden>‹</button>
+            <button class="days-scroll-btn" id="days-scroll-next" type="button" aria-label="向后查看逐日雨量" hidden>›</button>
+          </span>
+        </div>
       </div>
-      <div class="location-days-scroll" tabindex="0" aria-label="未来 15 天逐日雨量，可横向滚动">
+      <div class="location-days-scroll" id="location-days-scroll" role="region" tabindex="0" aria-label="未来 15 天逐日雨量，可横向滚动">
         <div class="location-days-list" role="list">${daysHtml}</div>
       </div>
       <p class="location-history-note">${escapeHtml(locationHistoryNote(report))}</p>
       <p class="location-credit">地点搜索：OpenStreetMap Nominatim（有匹配时优先），无结果时回退 Open-Meteo 地名库；坐标也可来自经纬度输入、Google Maps 链接解析或 Leaflet + OpenStreetMap 地图选点（Google 链接仅在浏览器本地提取坐标，不调用 Google API）。预报与历史：Open-Meteo best_match 与 ERA5 再分析。数据为模型或格点估算，不是当地雨量计实测。生成于 ${escapeHtml(formatMYT(report.fetchedAt))} MYT。</p>
     </div>`;
   result.hidden = false;
+  bindDaysScrollControls();
 }
 
 async function loadLocationOutlook(place, request) {
@@ -486,9 +539,24 @@ async function loadLocationOutlook(place, request) {
   result.innerHTML = "";
   setLocationStatus(`正在获取「${place.name}」的 15 天预报与历史同期数据…`, "info");
   try {
-    const report = await fetchLocationOutlook(place, { signal: request.signal });
+    const needsReverse = place.source === "coordinates"
+      && (place.name === "地图选点" || place.name === "坐标点");
+    const [report, reversed] = await Promise.all([
+      fetchLocationOutlook(place, { signal: request.signal }),
+      needsReverse
+        ? reverseGeocodeMalaysia(place.latitude, place.longitude, { signal: request.signal }).catch(() => null)
+        : Promise.resolve(null),
+    ]);
     if (request.serial !== state.locationSerial) return;
     state.locationController = null;
+    if (reversed && reversed.name) {
+      const coordPart = place.detail || locationMapCoordinateLabel(place.latitude, place.longitude);
+      report.place = {
+        ...report.place,
+        name: reversed.name,
+        detail: `${reversed.detail} · ${coordPart}`,
+      };
+    }
     const selectedIndex = state.locationCandidates.findIndex((candidate) => candidate.id === place.id && candidate.source === place.source);
     state.locationSelectedIndex = selectedIndex >= 0 ? selectedIndex : 0;
     renderLocationReport(report);
@@ -499,6 +567,7 @@ async function loadLocationOutlook(place, request) {
         center: state.locationMap ? state.locationMap.getZoom() < 9 : false,
       });
     }
+    syncUrlWithPlace(report.place);
     setLocationBusy(false);
     if (state.locationCandidates.length > 1) {
       renderLocationCandidates();
@@ -573,6 +642,7 @@ async function handleLocationSubmit(event) {
     }
     state.locationSelectedIndex = -1;
     renderLocationCandidates();
+    syncUrlWithQuery(query);
     setLocationStatus(`找到 ${candidates.length} 个匹配地点，请选择一个具体地点。`, "info");
     setLocationBusy(false);
     revealLocationElement($("location-candidates"));
@@ -606,11 +676,40 @@ function resetLocationLookup() {
   $("location-input").value = "";
   clearLocationOutcome();
   clearLocationMapSelection();
+  clearUrlState();
   $("location-empty").hidden = false;
   setLocationStatus("", "info");
   setLocationBusy(false);
   updateLocationResetVisibility();
   $("location-input").focus();
+}
+
+function hydrateFromUrl() {
+  const params = new URLSearchParams(window.location.search);
+  const lat = toFinite(params.get("lat"));
+  const lon = toFinite(params.get("lon"));
+  const name = params.get("name")?.trim();
+  const q = params.get("q")?.trim();
+  if (lat !== null && lon !== null) {
+    try {
+      const candidate = coordinateCandidate(lat, lon, {
+        name: name || "地图选点",
+        kind: name ? "coordinates" : "map-pick",
+      });
+      $("location-input").value = name || formatCoordinatePair(candidate.latitude, candidate.longitude);
+      setLocationMapPoint(candidate, { center: true });
+      const request = startLocationRequest();
+      void loadLocationOutlook(candidate, request);
+      return;
+    } catch {
+      // Invalid or out-of-bounds URL params fall back to the default view.
+    }
+  }
+  if (q) {
+    $("location-input").value = q;
+    const fakeEvent = { preventDefault() {} };
+    void handleLocationSubmit(fakeEvent);
+  }
 }
 
 function setupLocationLookup() {
@@ -619,7 +718,12 @@ function setupLocationLookup() {
   $("location-reset").addEventListener("click", resetLocationLookup);
   $("location-candidates").addEventListener("click", handleLocationCandidateClick);
   $("location-map-apply").addEventListener("click", handleLocationMapApply);
+  window.addEventListener("resize", () => {
+    const scroller = $("location-days-scroll");
+    if (scroller) updateDaysScrollButtons(scroller);
+  }, { passive: true });
   initializeLocationMap();
+  hydrateFromUrl();
 }
 
 function setupActions() {

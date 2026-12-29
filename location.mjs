@@ -31,11 +31,81 @@ export const MALAYSIA_BOUNDS = Object.freeze({
   maxLongitude: 119.8,
 });
 
+// Tighter bounding box for initial map framing so Malaysia fills the viewport
+// cleanly without losing Langkawi, Sabah, or Sarawak.
+export const MALAYSIA_VIEW_BOUNDS = Object.freeze({
+  minLatitude: 0.85,
+  maxLatitude: 7.4,
+  minLongitude: 99.6,
+  maxLongitude: 119.3,
+});
+
 const NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org/search";
+const NOMINATIM_REVERSE_URL = "https://nominatim.openstreetmap.org/reverse";
 const GEOCODING_FALLBACK_URL = "https://geocoding-api.open-meteo.com/v1/search";
 const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
 const ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive";
 const DAY_MS = 86_400_000;
+
+const TRADITIONAL_TO_SIMPLIFIED_PAIRS = Object.freeze([
+  ["馬來西亞", "马来西亚"],
+  ["登嘉樓", "登嘉楼"],
+  ["吉蘭丹", "吉兰丹"],
+  ["雪蘭莪", "雪兰莪"],
+  ["森美蘭", "森美兰"],
+  ["馬六甲", "马六甲"],
+  ["檳榔嶼", "槟榔屿"],
+  ["檳城", "槟城"],
+  ["霹靂", "霹雳"],
+  ["納閩", "纳闽"],
+  ["亞庇", "亚庇"],
+  ["關丹", "关丹"],
+  ["詩巫", "诗巫"],
+  ["雙溪", "双溪"],
+  ["峇株巴轄", "峇株巴辖"],
+  ["雲頂", "云顶"],
+  ["實兆遠", "实兆远"],
+  ["花園", "花园"],
+  ["聯邦直轄區", "联邦直辖区"],
+  ["直轄區", "直辖区"],
+  ["東", "东"],
+  ["樓", "楼"],
+  ["蘭", "兰"],
+  ["區", "区"],
+  ["縣", "县"],
+  ["鎮", "镇"],
+  ["園", "园"],
+  ["號", "号"],
+  ["華", "华"],
+  ["門", "门"],
+  ["灣", "湾"],
+  ["島", "岛"],
+  ["橋", "桥"],
+  ["嶺", "岭"],
+  ["龍", "龙"],
+  ["鳳", "凤"],
+  ["來", "来"],
+  ["馬", "马"],
+  ["國", "国"],
+  ["場", "场"],
+  ["路", "路"],
+  ["廣", "广"],
+]);
+
+/**
+ * Normalize common Traditional Chinese Malaysian place/state tokens returned
+ * by Nominatim into Simplified Chinese to match the rest of the UI.
+ */
+export function normalizeMalaysianChinese(value) {
+  let result = String(value ?? "");
+  if (!result) return result;
+  for (const [traditional, simplified] of TRADITIONAL_TO_SIMPLIFIED_PAIRS) {
+    if (traditional !== simplified && result.includes(traditional)) {
+      result = result.replaceAll(traditional, simplified);
+    }
+  }
+  return result;
+}
 
 export function normalizePlaceQuery(value) {
   const normalized = String(value ?? "").replace(/\s+/g, " ").trim();
@@ -293,7 +363,7 @@ export function parseCoordinateTarget(value) {
 
 export function normalizeNominatimResults(payload) {
   if (!Array.isArray(payload)) return [];
-  const seen = new Set();
+  const seenIds = new Set();
   const candidates = [];
   for (const item of payload) {
     if (!item || typeof item !== "object") continue;
@@ -302,17 +372,27 @@ export function normalizeNominatimResults(payload) {
     const latitude = toFiniteNumber(item.lat);
     const longitude = toFiniteNumber(item.lon);
     if (!isInMalaysia(latitude, longitude)) continue;
-    const displayName = String(item.display_name ?? "").replace(/\s+/g, " ").trim();
-    const name = String(item.name ?? "").trim() || displayName.split(",")[0]?.trim() || "未命名地点";
+    const displayName = normalizeMalaysianChinese(String(item.display_name ?? "").replace(/\s+/g, " ").trim());
+    const rawName = String(item.name ?? "").trim() || displayName.split(",")[0]?.trim() || "未命名地点";
+    const name = normalizeMalaysianChinese(rawName);
+    const detail = displayName || normalizeMalaysianChinese([name, address.state, address.country].filter(Boolean).join(", "));
     const id = item.place_id !== undefined
       ? `osm-place-${item.place_id}`
       : `${item.osm_type ?? "osm"}/${item.osm_id ?? `${latitude},${longitude}`}`;
-    if (seen.has(id)) continue;
-    seen.add(id);
+    if (seenIds.has(id)) continue;
+    // Deduplicate identical-label OSM duplicates sitting right on top of each other.
+    const isNearDuplicate = candidates.some((existing) => (
+      existing.name === name
+      && existing.detail === detail
+      && Math.abs(existing.latitude - latitude) < 0.002
+      && Math.abs(existing.longitude - longitude) < 0.002
+    ));
+    if (isNearDuplicate) continue;
+    seenIds.add(id);
     candidates.push({
       id,
       name,
-      detail: displayName || [name, address.state, address.country].filter(Boolean).join(", "),
+      detail,
       latitude,
       longitude,
       category: String(item.category ?? ""),
@@ -335,13 +415,13 @@ export function normalizeOpenMeteoGeocodingResults(payload) {
     const latitude = toFiniteNumber(item.latitude);
     const longitude = toFiniteNumber(item.longitude);
     if (!isInMalaysia(latitude, longitude)) continue;
-    const name = String(item.name ?? "").trim() || "未命名地点";
+    const name = normalizeMalaysianChinese(String(item.name ?? "").trim() || "未命名地点");
     const detailParts = [
       name,
       item.admin2,
       item.admin1,
       item.country || "马来西亚",
-    ].filter(Boolean).map(String);
+    ].filter(Boolean).map((part) => normalizeMalaysianChinese(String(part)));
     const key = `${roundTo(latitude, 4)},${roundTo(longitude, 4)},${name}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -358,6 +438,61 @@ export function normalizeOpenMeteoGeocodingResults(payload) {
     if (candidates.length >= 6) break;
   }
   return candidates;
+}
+
+export function buildNominatimReverseUrl(latitude, longitude) {
+  const coords = placeCoordinates({ latitude, longitude });
+  const url = new URL(NOMINATIM_REVERSE_URL);
+  url.search = new URLSearchParams({
+    lat: String(coords.latitude),
+    lon: String(coords.longitude),
+    format: "jsonv2",
+    zoom: "14",
+    addressdetails: "1",
+    "accept-language": "zh-CN,zh,en",
+  }).toString();
+  return url.toString();
+}
+
+export function parseNominatimReverseResult(payload) {
+  if (!payload || typeof payload !== "object" || payload.error) return null;
+  const address = payload.address && typeof payload.address === "object" ? payload.address : {};
+  if (address.country_code && String(address.country_code).toLowerCase() !== LOCATION_CONFIG.countryCode.toLowerCase()) {
+    return null;
+  }
+  const locality = normalizeMalaysianChinese(
+    address.suburb
+    || address.town
+    || address.city
+    || address.village
+    || address.county
+    || address.state_district
+    || payload.name
+    || "",
+  ).trim();
+  const state = normalizeMalaysianChinese(address.state || "").trim();
+  const name = locality || state;
+  if (!name) return null;
+  const displayDetail = normalizeMalaysianChinese(
+    [locality, state && state !== locality ? state : "", "马来西亚"].filter(Boolean).join(", "),
+  );
+  return { name, detail: displayDetail };
+}
+
+export async function reverseGeocodeMalaysia(latitude, longitude, { fetchImpl = globalThis.fetch, signal } = {}) {
+  try {
+    const url = buildNominatimReverseUrl(latitude, longitude);
+    const payload = await requestJson(url, {
+      fetchImpl,
+      signal,
+      label: "反向地理编码",
+      headers: { "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8" },
+    });
+    return parseNominatimReverseResult(payload);
+  } catch (error) {
+    if (isAbortError(error)) throw error;
+    return null;
+  }
 }
 
 export function buildForecastUrl(place) {
