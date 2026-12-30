@@ -531,6 +531,7 @@ export function buildForecastUrl(place) {
     timezone: LOCATION_CONFIG.timezone,
     forecast_days: String(LOCATION_CONFIG.forecastDaysAvailable),
     daily: "precipitation_sum,precipitation_probability_max",
+    hourly: "precipitation",
     current: "temperature_2m,relative_humidity_2m,precipitation,weather_code,wind_speed_10m",
     models: "best_match",
   }).toString();
@@ -546,6 +547,7 @@ export function buildWeatherNext3Url(place) {
     timezone: LOCATION_CONFIG.timezone,
     forecast_days: String(LOCATION_CONFIG.forecastDaysAvailable),
     daily: "precipitation_sum",
+    hourly: "precipitation",
     models: "google_weathernext3_ensemble_mean",
   }).toString();
   return url.toString();
@@ -560,6 +562,7 @@ export function buildComparisonForecastUrl(place) {
     timezone: LOCATION_CONFIG.timezone,
     forecast_days: String(LOCATION_CONFIG.forecastDaysAvailable),
     daily: "precipitation_sum,precipitation_probability_max",
+    hourly: "precipitation",
     models: COMPARISON_FORECAST_KEYS.join(","),
   }).toString();
   return url.toString();
@@ -751,18 +754,88 @@ export function buildForecastOutlook(payload) {
     ? daily.precipitation_probability_max
     : [];
   const popMax = times15.map((_, index) => toFiniteNumber(popValues[index]));
-  const days = times15.map((date, index) => ({
-    date,
-    precipitationMm: roundTo(precipitation[index], 2),
-    popMaxPct: popMax[index] === null ? null : roundTo(popMax[index], 1),
-    isRainDay: precipitation[index] >= LOCATION_CONFIG.rainyDayMm,
-  }));
+  const hourlyPeaks = hourlyPrecipitationPeaks(times15, payload.hourly);
+  const days = times15.map((date, index) => {
+    const peak = hourlyPeaks.get(date) ?? null;
+    return {
+      date,
+      precipitationMm: roundTo(precipitation[index], 2),
+      popMaxPct: popMax[index] === null ? null : roundTo(popMax[index], 1),
+      peakHour: peak?.hour ?? null,
+      peakPrecipitationMm: peak ? peak.peakPrecipitationMm : null,
+      isRainDay: precipitation[index] >= LOCATION_CONFIG.rainyDayMm,
+    };
+  });
   return {
     startDate: times15[0],
     endDate: times15[times15.length - 1],
     days,
     current: normalizeCurrent(payload.current),
   };
+}
+
+function parseLocalHourStamp(value) {
+  if (typeof value !== "string") return null;
+  const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::\d{2})?$/.exec(value);
+  if (!match || match[3] !== "00") return null;
+  const date = match[1];
+  if (!isDateOnly(date)) return null;
+  const hour = Number(match[2]);
+  if (!Number.isInteger(hour) || hour < 0 || hour > 23) return null;
+  return { date, hour };
+}
+
+function hourlyPrecipitationPeaks(targetDates, hourly, modelKey = null) {
+  const peaks = new Map();
+  if (!Array.isArray(targetDates) || !hourly || !Array.isArray(hourly.time)) return peaks;
+  // Open-Meteo omits the `_<model>` suffix when only one model is requested.
+  const values = modelKey
+    ? (hourly[`precipitation_${modelKey}`] ?? hourly.precipitation)
+    : hourly.precipitation;
+  if (!Array.isArray(values) || values.length !== hourly.time.length) return peaks;
+
+  const wantedDates = new Set(targetDates);
+  const buckets = new Map();
+  for (let index = 0; index < hourly.time.length; index += 1) {
+    const stamp = parseLocalHourStamp(hourly.time[index]);
+    if (!stamp || !wantedDates.has(stamp.date)) continue;
+    let bucket = buckets.get(stamp.date);
+    if (!bucket) {
+      bucket = new Map();
+      buckets.set(stamp.date, bucket);
+    }
+    if (bucket.has(stamp.hour)) {
+      bucket.set(stamp.hour, null);
+      continue;
+    }
+    const mm = toFiniteNumber(values[index]);
+    bucket.set(stamp.hour, mm !== null && mm >= 0 ? mm : null);
+  }
+
+  for (const date of targetDates) {
+    const bucket = buckets.get(date);
+    if (!bucket || bucket.size !== 24) continue;
+    let complete = true;
+    let peakHour = 0;
+    let peakMm = -1;
+    for (let hour = 0; hour < 24; hour += 1) {
+      if (!bucket.has(hour) || bucket.get(hour) === null) {
+        complete = false;
+        break;
+      }
+      const mm = bucket.get(hour);
+      if (mm > peakMm) {
+        peakMm = mm;
+        peakHour = hour;
+      }
+    }
+    if (!complete) continue;
+    peaks.set(date, {
+      hour: peakMm === 0 ? null : peakHour,
+      peakPrecipitationMm: roundTo(peakMm, 2),
+    });
+  }
+  return peaks;
 }
 
 function isAbortError(error) {
@@ -825,7 +898,7 @@ export async function searchMalaysiaPlaces(value, { fetchImpl = globalThis.fetch
   return [];
 }
 
-function alignDailySeries(targetDates, times, precipValues, popValues = null) {
+function alignDailySeries(targetDates, times, precipValues, popValues = null, hourlyPeaks = null) {
   if (!Array.isArray(times) || !Array.isArray(precipValues) || times.length !== precipValues.length) {
     return null;
   }
@@ -840,17 +913,20 @@ function alignDailySeries(targetDates, times, precipValues, popValues = null) {
     const mm = toFiniteNumber(precipValues[idx]);
     if (mm === null) return null;
     const pop = Array.isArray(popValues) ? toFiniteNumber(popValues[idx]) : null;
+    const peak = hourlyPeaks instanceof Map ? hourlyPeaks.get(date) : null;
     days.push({
       date,
       precipitationMm: roundTo(mm, 2),
       popMaxPct: pop === null ? null : roundTo(pop, 1),
+      peakHour: peak?.hour ?? null,
+      peakPrecipitationMm: peak ? peak.peakPrecipitationMm : null,
       isRainDay: mm >= LOCATION_CONFIG.rainyDayMm,
     });
   }
   return days;
 }
 
-function alignDailySeriesPrefix(targetDates, times, precipValues, popValues = null) {
+function alignDailySeriesPrefix(targetDates, times, precipValues, popValues = null, hourlyPeaks = null) {
   if (!Array.isArray(times) || !Array.isArray(precipValues) || times.length !== precipValues.length) {
     return null;
   }
@@ -865,10 +941,13 @@ function alignDailySeriesPrefix(targetDates, times, precipValues, popValues = nu
     const mm = toFiniteNumber(precipValues[idx]);
     if (mm === null) break;
     const pop = Array.isArray(popValues) ? toFiniteNumber(popValues[idx]) : null;
+    const peak = hourlyPeaks instanceof Map ? hourlyPeaks.get(date) : null;
     days.push({
       date,
       precipitationMm: roundTo(mm, 2),
       popMaxPct: pop === null ? null : roundTo(pop, 1),
+      peakHour: peak?.hour ?? null,
+      peakPrecipitationMm: peak ? peak.peakPrecipitationMm : null,
       isRainDay: mm >= LOCATION_CONFIG.rainyDayMm,
     });
   }
@@ -997,6 +1076,7 @@ export function buildModelComparison({
       weatherNext3Payload.daily.time,
       weatherNext3Payload.daily.precipitation_sum,
       null,
+      hourlyPrecipitationPeaks(targetDates, weatherNext3Payload.hourly, wn3Meta.key),
     );
     if (wn3Days && wn3Days.length === windowDays) {
       models.push(summarizeModelEvaluation(wn3Meta, wn3Days, { windowDays }));
@@ -1025,7 +1105,8 @@ export function buildModelComparison({
         ?? (singleComparisonModel ? daily.precipitation_sum : undefined);
       const pop = daily[`precipitation_probability_max_${key}`]
         ?? (singleComparisonModel ? daily.precipitation_probability_max : undefined);
-      const aligned = alignDailySeries(targetDates, daily.time, precip, pop);
+      const hourlyPeaks = hourlyPrecipitationPeaks(targetDates, comparisonPayload.hourly, key);
+      const aligned = alignDailySeries(targetDates, daily.time, precip, pop, hourlyPeaks);
       if (aligned) {
         models.push(summarizeModelEvaluation(meta, aligned, { windowDays }));
       } else {

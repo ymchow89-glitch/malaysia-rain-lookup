@@ -1783,8 +1783,21 @@ main {
   font-weight: 600;
 }
 
-.location-day-pop {
+.location-day-peak {
   margin-top: 2px;
+  color: var(--ink-soft);
+  font-size: max(12px, 0.72rem);
+  font-weight: 700;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.location-day.is-rain .location-day-peak {
+  color: #1d5768;
+}
+
+.location-day-pop {
   color: var(--muted);
   font-size: max(12px, 0.72rem);
   line-height: 1.35;
@@ -2428,6 +2441,10 @@ main {
   }
 
   .location-day.is-rain strong {
+    color: #8fd3e6;
+  }
+
+  .location-day.is-rain .location-day-peak {
     color: #8fd3e6;
   }
 

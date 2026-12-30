@@ -414,6 +414,22 @@ function bindDaysScrollControls() {
   window.requestAnimationFrame(() => updateDaysScrollButtons(scroller));
 }
 
+function dailyPeakPresentation(day) {
+  const peakHour = toFinite(day.peakHour);
+  const peakMm = toFinite(day.peakPrecipitationMm);
+  if (peakMm !== null && peakMm <= 0) {
+    return { label: "无雨", aria: "逐小时雨量均为 0" };
+  }
+  if (peakMm !== null && peakHour !== null && Number.isInteger(peakHour) && peakHour >= 0 && peakHour <= 23) {
+    const time = `${String(peakHour).padStart(2, "0")}:00`;
+    return {
+      label: `${day.isRainDay ? "雨峰" : "零星"} ${time}`,
+      aria: `当天最大小时雨量在 ${time}，${formatNumber(peakMm)} 毫米`,
+    };
+  }
+  return { label: "时段 —", aria: "雨峰时段缺失" };
+}
+
 function buildDailyCardsHtml(days, { isEnsembleMean = false } = {}) {
   const safeDays = Array.isArray(days) ? days : [];
   const maxMm = Math.max(1, ...safeDays.map((day) => toFinite(day.precipitationMm) ?? 0));
@@ -433,7 +449,8 @@ function buildDailyCardsHtml(days, { isEnsembleMean = false } = {}) {
       : pop === null
         ? "降雨概率缺失"
         : `降雨概率 ${Math.round(pop)}%`;
-    const aria = `${formatDateShort(day.date)} ${formatWeekday(day.date)}，${mm === null ? "雨量缺失" : `${formatNumber(mm)} 毫米`}，${popAria}，${isRain ? "雨日" : "非雨日"}`;
+    const peak = dailyPeakPresentation(day);
+    const aria = `${formatDateShort(day.date)} ${formatWeekday(day.date)}，${mm === null ? "雨量缺失" : `${formatNumber(mm)} 毫米`}，${peak.aria}，${popAria}，${isRain ? "雨日" : "非雨日"}`;
     return `
       <div class="location-day ${isRain ? "is-rain" : ""}" role="listitem" aria-label="${escapeHtml(aria)}">
         <span class="location-day-date">${escapeHtml(formatDateShort(day.date))}<small>${escapeHtml(formatWeekday(day.date))}</small></span>
@@ -441,6 +458,7 @@ function buildDailyCardsHtml(days, { isEnsembleMean = false } = {}) {
           <span class="location-day-bar" style="height:${barHeight}px"></span>
         </span>
         <strong>${escapeHtml(formatNumber(mm))}<small>mm</small></strong>
+        <span class="location-day-peak">${escapeHtml(peak.label)}</span>
         <span class="location-day-pop">${escapeHtml(popLabel)}</span>
       </div>`;
   }).join("");
@@ -694,7 +712,7 @@ function renderLocationReport(report) {
       <div class="location-days-scroll" id="location-days-scroll" role="region" tabindex="0" aria-label="未来 15 天逐日雨量，可横向滚动">
         <div class="location-days-list" role="list">${daysHtml}</div>
       </div>
-      <p class="location-credit">地点搜索：OpenStreetMap Nominatim（有匹配时优先），无结果时回退 Open-Meteo 地名库；坐标也可来自经纬度输入、Google Maps 链接解析或 Leaflet + OpenStreetMap 地图选点（Google 链接仅在浏览器本地提取坐标，不调用 Google API）。预报：Open-Meteo best_match（主判据）、Google DeepMind WeatherNext 3 集合均值（经 Open-Meteo Ensemble API）与 ECMWF IFS 025。数据为模型或格点估算，不是当地雨量计实测。生成于 ${escapeHtml(formatMYT(report.fetchedAt))} MYT。</p>
+      <p class="location-credit">地点搜索：OpenStreetMap Nominatim（有匹配时优先），无结果时回退 Open-Meteo 地名库；坐标也可来自经纬度输入、Google Maps 链接解析或 Leaflet + OpenStreetMap 地图选点（Google 链接仅在浏览器本地提取坐标，不调用 Google API）。预报：Open-Meteo best_match（主判据）、Google DeepMind WeatherNext 3 集合均值（经 Open-Meteo Ensemble API）与 ECMWF IFS 025。逐日卡片中的“雨峰 / 零星 HH:00”是该模型以马来西亚当地时间计、当天逐小时雨量最大的时段（并列取较早小时；小时数据不足时显示“时段 —”）。数据为模型或格点估算，不是当地雨量计实测。生成于 ${escapeHtml(formatMYT(report.fetchedAt))} MYT。</p>
     </div>`;
   result.hidden = false;
   bindDaysScrollControls();

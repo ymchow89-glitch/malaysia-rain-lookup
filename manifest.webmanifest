@@ -2,7 +2,7 @@
   "id": "./",
   "name": "全马少雨速查",
   "short_name": "少雨速查",
-  "description": "马来西亚地点速查：输入地名、在地图上选点，或粘贴坐标 / Google Maps 完整链接，查看当地未来 15 天的四项少雨判据。",
+  "description": "马来西亚地点速查：输入地名、在地图上选点，或粘贴坐标 / Google Maps 完整链接，查看当地未来 15 天的四项少雨判据与逐日雨峰时段。",
   "lang": "zh-Hans",
   "dir": "ltr",
   "start_url": "./",
