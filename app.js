@@ -462,26 +462,36 @@ function renderModelComparisonHtml(modelComparison, activeKey) {
   const models = Array.isArray(modelComparison?.models) ? modelComparison.models : [];
   if (!models.length) return "";
   const consensus = modelComparison?.consensus || {};
+  const windowDays = toFinite(consensus.window_days) ?? 15;
+  const wn3Model = models.find((model) => model.key === "google_weathernext3_ensemble_mean");
   const availableTotals = models
     .filter((model) => model.available && typeof model.total_mm === "number")
     .map((model) => model.total_mm);
   const maxModelMm = Math.max(1, ...availableTotals);
 
   const delta = toFinite(consensus.primary_vs_wn3_diff_mm);
-  const deltaText = delta === null
-    ? "WeatherNext 3 本次暂不可用"
-    : delta === 0
-      ? "WeatherNext 3 与主参考持平"
-      : `WeatherNext 3 较主参考 ${delta > 0 ? `+${formatNumber(delta)}` : formatNumber(delta)} mm`;
+  const deltaText = wn3Model?.is_partial
+    ? `WeatherNext 3 仅覆盖 ${wn3Model.coverage_days}/${wn3Model.window_days} 天，不参与 ${windowDays} 天差值`
+    : delta === null
+      ? "WeatherNext 3 本次暂不可用"
+      : delta === 0
+        ? "WeatherNext 3 与主参考持平"
+        : `WeatherNext 3 较主参考 ${delta > 0 ? `+${formatNumber(delta)}` : formatNumber(delta)} mm`;
 
   const agreementTone = consensus.agreement_tone || "neutral";
   const rangeText = consensus.min_total_mm !== null && consensus.max_total_mm !== null
     ? `${formatNumber(consensus.min_total_mm)}–${formatNumber(consensus.max_total_mm)} mm`
     : "—";
+  const comparableCount = toFinite(consensus.comparable_count) ?? availableTotals.length;
+  const partialCount = toFinite(consensus.partial_count) ?? 0;
+  const countText = partialCount > 0
+    ? `${comparableCount}/${models.length} 个模型完整覆盖 ${windowDays} 天`
+    : `${consensus.available_count || 0}/${models.length} 个模型可用`;
 
   const rowsHtml = models.map((model) => {
     const isWn3 = model.key === "google_weathernext3_ensemble_mean";
     const isActive = model.key === activeKey;
+    const isPartial = Boolean(model.is_partial);
     const badgeClass = model.isPrimary ? "is-primary" : isWn3 ? "is-ai" : "is-nwp";
     if (!model.available) {
       return `
@@ -499,13 +509,27 @@ function renderModelComparisonHtml(modelComparison, activeKey) {
     const meta = statusMeta(model.status);
     const totalMm = toFinite(model.total_mm) ?? 0;
     const pct = Math.max(4, Math.min(100, Math.round((totalMm / maxModelMm) * 100)));
-    const criteriaText = model.comparable_criteria_total < 5
-      ? `${model.criteria_met}/${model.comparable_criteria_total} 项`
-      : `${model.criteria_met}/5 项`;
+    const coverage = `${model.coverage_days || 0}/${model.window_days || windowDays} 天`;
+    const criteriaText = isPartial
+      ? ""
+      : model.comparable_criteria_total < 5
+        ? `${model.criteria_met}/${model.comparable_criteria_total} 项`
+        : `${model.criteria_met}/5 项`;
     const histText = model.history_percentile === null ? "—" : `P${formatNumber(model.history_percentile)}`;
     const subtitle = model.notice ? `${model.subtitle} · ${model.notice}` : model.subtitle;
+    const statusPill = isPartial
+      ? `<span class="model-status-pill" data-tone="partial">部分可用 · ${escapeHtml(coverage)}</span>`
+      : `<span class="model-status-pill" data-tone="${escapeHtml(meta.tone)}">${escapeHtml(meta.title)} · ${escapeHtml(criteriaText)}</span>`;
+    const stats = isPartial
+      ? `
+          <span>雨日 <b>${escapeHtml(text(model.rainy_days))} 天</b></span>
+          <span>最长无雨 <b>${escapeHtml(text(model.max_dry_streak_days))} 天</b></span>`
+      : `
+          <span>雨日 <b>${escapeHtml(text(model.rainy_days))} 天</b></span>
+          <span>最长无雨 <b>${escapeHtml(text(model.max_dry_streak_days))} 天</b></span>
+          <span>历史分位 <b>${escapeHtml(histText)}</b></span>`;
     return `
-      <button class="model-row ${isActive ? "is-active" : ""} ${isWn3 ? "is-wn3" : ""}" type="button" data-model-switch="${escapeHtml(model.key)}" aria-pressed="${isActive ? "true" : "false"}" title="点击切换下方逐日雨量图">
+      <button class="model-row ${isActive ? "is-active" : ""} ${isWn3 ? "is-wn3" : ""} ${isPartial ? "is-partial" : ""}" type="button" data-model-switch="${escapeHtml(model.key)}" aria-pressed="${isActive ? "true" : "false"}" title="点击切换下方逐日雨量图">
         <div class="model-row-name">
           <div class="model-row-title">
             <strong>${escapeHtml(model.label)}</strong>
@@ -516,36 +540,32 @@ function renderModelComparisonHtml(modelComparison, activeKey) {
         <div class="model-row-total">
           <div class="model-row-total-head">
             <strong>${escapeHtml(formatNumber(totalMm))}<small>mm</small></strong>
-            <span class="model-status-pill" data-tone="${escapeHtml(meta.tone)}">${escapeHtml(meta.title)} · ${escapeHtml(criteriaText)}</span>
+            ${statusPill}
           </div>
           <div class="model-compare-bar-track" aria-hidden="true">
             <span class="model-compare-bar ${badgeClass}" style="width:${pct}%"></span>
           </div>
         </div>
-        <div class="model-row-stats">
-          <span>雨日 <b>${escapeHtml(text(model.rainy_days))} 天</b></span>
-          <span>最长无雨 <b>${escapeHtml(text(model.max_dry_streak_days))} 天</b></span>
-          <span>历史分位 <b>${escapeHtml(histText)}</b></span>
-        </div>
+        <div class="model-row-stats">${stats}</div>
       </button>`;
   }).join("");
 
   return `
     <div class="location-subhead model-compare-head">
       <h3>多模型预报对比（含 WeatherNext 3）</h3>
-      <span>点击任一模型可切换下方 15 天逐日雨量</span>
+      <span>点击任一模型可切换下方逐日雨量</span>
     </div>
     <div class="model-consensus" data-tone="${escapeHtml(agreementTone)}">
       <div class="model-consensus-main">
         <span class="model-consensus-pill" data-tone="${escapeHtml(agreementTone)}">${escapeHtml(consensus.agreement || "单模型")}</span>
-        <strong>${consensus.available_count || 0}/${models.length} 个模型可用</strong>
-        <span>15 天均值 <b>${escapeHtml(formatNumber(consensus.avg_total_mm))} mm</b></span>
+        <strong>${escapeHtml(countText)}</strong>
+        <span>${windowDays} 天均值 <b>${escapeHtml(formatNumber(consensus.avg_total_mm))} mm</b></span>
         <span>区间 <b>${escapeHtml(rangeText)}</b></span>
       </div>
       <span class="model-consensus-diff">${escapeHtml(deltaText)}</span>
     </div>
-    <p class="model-consensus-note">共识是速读辅助：比较各模型的少雨状态和 15 天累计雨量；主判定仍以上方 best_match 的五项判据为准。</p>
-    <div class="model-compare-list" role="group" aria-label="${models.length} 个天气模型的 15 天预报对比">${rowsHtml}</div>`;
+    <p class="model-consensus-note">共识是速读辅助：只统计完整覆盖 ${windowDays} 天的模型，比较各模型的少雨状态和 ${windowDays} 天累计雨量；主判定仍以上方 best_match 的五项判据为准。</p>
+    <div class="model-compare-list" role="group" aria-label="${models.length} 个天气模型的逐日雨量对比">${rowsHtml}</div>`;
 }
 
 function getActiveDaysModel(report) {
@@ -561,6 +581,14 @@ function getActiveDaysModel(report) {
   };
 }
 
+function daysModelHeading(model) {
+  if (!model) return "";
+  if (model.is_partial) {
+    return `${model.shortLabel || model.label} · 仅 ${model.coverage_days}/${model.window_days} 天`;
+  }
+  return model.shortLabel || model.label || "";
+}
+
 function updateActiveDaysModelView(modelKey) {
   const report = state.lastReport;
   if (!report) return;
@@ -572,7 +600,7 @@ function updateActiveDaysModelView(modelKey) {
   const list = result.querySelector(".location-days-list");
   if (list) list.innerHTML = buildDailyCardsHtml(target.days, { hasPop: target.hasPop });
   const heading = result.querySelector(".location-days-model-label");
-  if (heading) heading.textContent = target.shortLabel;
+  if (heading) heading.textContent = daysModelHeading(target);
   result.querySelectorAll("[data-model-switch]").forEach((button) => {
     const active = button.dataset.modelSwitch === modelKey;
     button.classList.toggle("is-active", active);
@@ -672,7 +700,7 @@ function renderLocationReport(report) {
       <ol class="criteria-grid location-criteria-list">${criteriaHtml}</ol>
       ${comparisonHtml}
       <div class="location-subhead location-days-head">
-        <h3>未来 15 天 · 逐日雨量 <span class="location-days-model-label">${escapeHtml(activeModel.shortLabel)}</span></h3>
+        <h3>未来 15 天 · 逐日雨量 <span class="location-days-model-label">${escapeHtml(daysModelHeading(activeModel))}</span></h3>
         <div class="location-days-tools">
           <span class="location-days-legend" aria-hidden="true">
             <span class="legend-chip"><i class="legend-swatch is-rain"></i>雨日 (≥1.0 mm)</span>

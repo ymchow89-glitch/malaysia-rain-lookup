@@ -1556,6 +1556,10 @@ main {
   opacity: 0.85;
 }
 
+.model-row.is-partial {
+  border-style: dashed;
+}
+
 .model-row-title {
   display: flex;
   align-items: center;
@@ -1644,6 +1648,11 @@ main {
 .model-status-pill[data-tone="alert"] {
   color: #7d2c1c;
   background: #fce4de;
+}
+
+.model-status-pill[data-tone="partial"] {
+  color: #774b0d;
+  background: #fdf0d2;
 }
 
 .model-compare-bar-track {
@@ -2420,6 +2429,11 @@ main {
   .model-status-pill[data-tone="alert"] {
     color: #ffd3c8;
     background: #472119;
+  }
+
+  .model-status-pill[data-tone="partial"] {
+    color: #f7deb0;
+    background: #3d2e14;
   }
 
   .model-compare-bar-track {

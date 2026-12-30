@@ -48,6 +48,7 @@ const ENSEMBLE_URL = "https://ensemble-api.open-meteo.com/v1/ensemble";
 const ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive";
 const DAY_MS = 86_400_000;
 const COMPARISON_FORECAST_KEYS = Object.freeze(["ecmwf_ifs025"]);
+const MINIMUM_PARTIAL_COMPARISON_DAYS = 7;
 
 export const COMPARISON_MODELS = Object.freeze([
   Object.freeze({
@@ -982,7 +983,32 @@ function alignDailySeries(targetDates, times, precipValues, popValues = null) {
   return days;
 }
 
-function summarizeModelEvaluation(meta, days, baselineTotals, { fallbackNotice = "" } = {}) {
+function alignDailySeriesPrefix(targetDates, times, precipValues, popValues = null) {
+  if (!Array.isArray(times) || !Array.isArray(precipValues) || times.length !== precipValues.length) {
+    return null;
+  }
+  const indexByDate = new Map();
+  for (let i = 0; i < times.length; i += 1) {
+    if (isDateOnly(times[i])) indexByDate.set(times[i], i);
+  }
+  const days = [];
+  for (const date of targetDates) {
+    const idx = indexByDate.get(date);
+    if (idx === undefined) break;
+    const mm = toFiniteNumber(precipValues[idx]);
+    if (mm === null) break;
+    const pop = Array.isArray(popValues) ? toFiniteNumber(popValues[idx]) : null;
+    days.push({
+      date,
+      precipitationMm: roundTo(mm, 2),
+      popMaxPct: pop === null ? null : roundTo(pop, 1),
+      isRainDay: mm >= LOCATION_CONFIG.rainyDayMm,
+    });
+  }
+  return days;
+}
+
+function summarizeModelEvaluation(meta, days, baselineTotals, { fallbackNotice = "", windowDays = LOCATION_CONFIG.windowDays } = {}) {
   const evaluation = evaluateDrySpell({
     dates: days.map((day) => day.date),
     precipitation: days.map((day) => day.precipitationMm),
@@ -1005,6 +1031,9 @@ function summarizeModelEvaluation(meta, days, baselineTotals, { fallbackNotice =
     isPrimary: meta.isPrimary,
     hasPop: meta.hasPop && !popMissing,
     available: true,
+    is_partial: false,
+    coverage_days: days.length,
+    window_days: windowDays,
     error: "",
     notice: noteParts.join("；"),
     days,
@@ -1020,7 +1049,7 @@ function summarizeModelEvaluation(meta, days, baselineTotals, { fallbackNotice =
   };
 }
 
-function unavailableModelEntry(meta, errorMessage) {
+function unavailableModelEntry(meta, errorMessage, windowDays = LOCATION_CONFIG.windowDays) {
   return {
     key: meta.key,
     label: meta.label,
@@ -1030,6 +1059,9 @@ function unavailableModelEntry(meta, errorMessage) {
     isPrimary: meta.isPrimary,
     hasPop: false,
     available: false,
+    is_partial: false,
+    coverage_days: 0,
+    window_days: windowDays,
     error: errorMessage || "本次未获取到数据",
     notice: "",
     days: [],
@@ -1045,6 +1077,40 @@ function unavailableModelEntry(meta, errorMessage) {
   };
 }
 
+function partialModelEntry(meta, days, targetDates) {
+  const windowDays = targetDates.length;
+  const coverageDays = days.length;
+  const lastDate = days[days.length - 1].date;
+  const totalMm = roundTo(days.reduce((sum, day) => sum + day.precipitationMm, 0), 2);
+  const rainyDays = days.filter((day) => day.isRainDay).length;
+  const maxDryStreak = longestRun(days.map((day) => !day.isRainDay));
+  return {
+    key: meta.key,
+    label: meta.label,
+    shortLabel: meta.shortLabel,
+    badge: meta.badge,
+    subtitle: meta.subtitle,
+    isPrimary: meta.isPrimary,
+    hasPop: false,
+    available: true,
+    is_partial: true,
+    coverage_days: coverageDays,
+    window_days: windowDays,
+    error: "",
+    notice: `仅覆盖 ${coverageDays}/${windowDays} 天（截至 ${lastDate}），不参与 ${windowDays} 天均值与共识`,
+    days,
+    total_mm: totalMm,
+    rainy_days: rainyDays,
+    max_dry_streak_days: maxDryStreak,
+    pop_max_pct: null,
+    history_percentile: null,
+    criteria_met: null,
+    criteria_total: null,
+    comparable_criteria_total: 0,
+    status: "PARTIAL",
+  };
+}
+
 export function buildModelComparison({
   targetDates,
   bestMatchDays,
@@ -1055,26 +1121,35 @@ export function buildModelComparison({
   baselineTotals = [],
 }) {
   const validBaseline = Array.isArray(baselineTotals) ? baselineTotals : [];
+  const windowDays = targetDates.length;
   const models = [];
 
   const primaryMeta = COMPARISON_MODELS[0];
-  models.push(summarizeModelEvaluation(primaryMeta, bestMatchDays, validBaseline));
+  models.push(summarizeModelEvaluation(primaryMeta, bestMatchDays, validBaseline, { windowDays }));
 
   const wn3Meta = COMPARISON_MODELS[1];
   if (weatherNext3Payload?.daily) {
-    const wn3Days = alignDailySeries(
+    const wn3Days = alignDailySeriesPrefix(
       targetDates,
       weatherNext3Payload.daily.time,
       weatherNext3Payload.daily.precipitation_sum,
       null,
     );
-    if (wn3Days) {
-      models.push(summarizeModelEvaluation(wn3Meta, wn3Days, validBaseline));
+    if (wn3Days && wn3Days.length === windowDays) {
+      models.push(summarizeModelEvaluation(wn3Meta, wn3Days, validBaseline, { windowDays }));
+    } else if (wn3Days && wn3Days.length >= Math.min(MINIMUM_PARTIAL_COMPARISON_DAYS, windowDays)) {
+      models.push(partialModelEntry(wn3Meta, wn3Days, targetDates));
+    } else if (wn3Days) {
+      models.push(unavailableModelEntry(
+        wn3Meta,
+        `仅覆盖 ${wn3Days.length}/${windowDays} 天，少于 ${Math.min(MINIMUM_PARTIAL_COMPARISON_DAYS, windowDays)} 天的最低对比要求`,
+        windowDays,
+      ));
     } else {
-      models.push(unavailableModelEntry(wn3Meta, "返回日期不完整，未能对齐 15 天窗口"));
+      models.push(unavailableModelEntry(wn3Meta, `返回日期不完整，未能对齐 ${windowDays} 天窗口`, windowDays));
     }
   } else {
-    models.push(unavailableModelEntry(wn3Meta, weatherNext3Error || "WeatherNext 3 暂时不可用"));
+    models.push(unavailableModelEntry(wn3Meta, weatherNext3Error || "WeatherNext 3 暂时不可用", windowDays));
   }
 
   const singleComparisonModel = COMPARISON_FORECAST_KEYS.length === 1;
@@ -1089,37 +1164,39 @@ export function buildModelComparison({
         ?? (singleComparisonModel ? daily.precipitation_probability_max : undefined);
       const aligned = alignDailySeries(targetDates, daily.time, precip, pop);
       if (aligned) {
-        models.push(summarizeModelEvaluation(meta, aligned, validBaseline));
+        models.push(summarizeModelEvaluation(meta, aligned, validBaseline, { windowDays }));
       } else {
-        models.push(unavailableModelEntry(meta, "返回日期不完整，未能对齐 15 天窗口"));
+        models.push(unavailableModelEntry(meta, `返回日期不完整，未能对齐 ${windowDays} 天窗口`, windowDays));
       }
     } else {
-      models.push(unavailableModelEntry(meta, comparisonError || `${meta.shortLabel} 暂时不可用`));
+      models.push(unavailableModelEntry(meta, comparisonError || `${meta.shortLabel} 暂时不可用`, windowDays));
     }
   }
 
   const available = models.filter((model) => model.available && typeof model.total_mm === "number");
-  const totals = available.map((model) => model.total_mm);
+  const comparable = available.filter((model) => !model.is_partial);
+  const partial = available.filter((model) => model.is_partial);
+  const totals = comparable.map((model) => model.total_mm);
   const minTotal = totals.length ? roundTo(Math.min(...totals), 1) : null;
   const maxTotal = totals.length ? roundTo(Math.max(...totals), 1) : null;
   const avgTotal = totals.length ? roundTo(totals.reduce((sum, v) => sum + v, 0) / totals.length, 1) : null;
   const spreadMm = totals.length >= 2 ? roundTo(maxTotal - minTotal, 1) : 0;
   const spreadRatio = avgTotal !== null && avgTotal > 0 ? spreadMm / avgTotal : 0;
 
-  const statusSet = new Set(available.map((model) => model.status));
-  const alertCount = available.filter((model) => model.status === "ALERT").length;
-  const watchCount = available.filter((model) => model.status === "WATCH").length;
-  const normalCount = available.filter((model) => model.status === "NORMAL").length;
+  const statusSet = new Set(comparable.map((model) => model.status));
+  const alertCount = comparable.filter((model) => model.status === "ALERT").length;
+  const watchCount = comparable.filter((model) => model.status === "WATCH").length;
+  const normalCount = comparable.filter((model) => model.status === "NORMAL").length;
 
   const primary = models[0];
   const wn3 = models.find((model) => model.key === "google_weathernext3_ensemble_mean");
-  const primaryVsWn3DiffMm = wn3?.available && typeof primary.total_mm === "number"
+  const primaryVsWn3DiffMm = wn3?.available && !wn3.is_partial && typeof primary.total_mm === "number"
     ? roundTo(wn3.total_mm - primary.total_mm, 1)
     : null;
 
   let agreement = "单模型";
   let agreementTone = "neutral";
-  if (available.length >= 2) {
+  if (comparable.length >= 2) {
     const sameStatus = statusSet.size === 1;
     if (sameStatus && spreadMm <= 25 && spreadRatio <= 0.45) {
       agreement = "高度一致";
@@ -1143,6 +1220,9 @@ export function buildModelComparison({
     models,
     consensus: {
       available_count: available.length,
+      comparable_count: comparable.length,
+      partial_count: partial.length,
+      window_days: windowDays,
       total_models: models.length,
       min_total_mm: minTotal,
       max_total_mm: maxTotal,
