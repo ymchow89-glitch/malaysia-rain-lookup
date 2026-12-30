@@ -2,7 +2,7 @@
 //
 // This module deliberately keeps the new feature separate from the official
 // Raub orchard report. It uses OpenStreetMap Nominatim (with Open-Meteo
-// geocoding as a fallback), the Open-Meteo forecast API and the ERA5 archive.
+// geocoding as a fallback) and Open-Meteo forecast APIs.
 
 export const LOCATION_CONFIG = Object.freeze({
   countryCode: "MY",
@@ -16,12 +16,6 @@ export const LOCATION_CONFIG = Object.freeze({
   rainyDaysLow: 3,
   dailyPopLowPct: 30.0,
   dryStreakMinDays: 7,
-  historyLowPercentile: 20.0,
-  baselineFirstYear: 1991,
-  baselineLastYear: 2020,
-  archiveStartDate: "1991-01-01",
-  archiveEndDate: "2021-01-15",
-  minimumBaselineWindows: 20,
 });
 
 export const MALAYSIA_BOUNDS = Object.freeze({
@@ -45,7 +39,6 @@ const NOMINATIM_REVERSE_URL = "https://nominatim.openstreetmap.org/reverse";
 const GEOCODING_FALLBACK_URL = "https://geocoding-api.open-meteo.com/v1/search";
 const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
 const ENSEMBLE_URL = "https://ensemble-api.open-meteo.com/v1/ensemble";
-const ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive";
 const DAY_MS = 86_400_000;
 const COMPARISON_FORECAST_KEYS = Object.freeze(["ecmwf_ifs025"]);
 const MINIMUM_PARTIAL_COMPARISON_DAYS = 7;
@@ -65,9 +58,10 @@ export const COMPARISON_MODELS = Object.freeze([
     label: "Google WeatherNext 3",
     shortLabel: "WeatherNext 3",
     badge: "AI 集合均值",
-    subtitle: "64 成员集合均值 · 仅降水四项",
+    subtitle: "64 成员集合均值 · 仅提供逐日雨量",
     isPrimary: false,
     hasPop: false,
+    isEnsembleMean: true,
   }),
   Object.freeze({
     key: "ecmwf_ifs025",
@@ -340,7 +334,7 @@ export function formatCoordinatePair(latitude, longitude) {
 
 /**
  * Build a place object from a precise coordinate pair. The forecast and
- * archive requests use the same rounded latitude/longitude stored here.
+ * forecast requests use the same rounded latitude/longitude stored here.
  */
 export function coordinateCandidate(latitude, longitude, { name = "地图选点", kind = "map-pick", detail } = {}) {
   const coordinates = placeCoordinates({ latitude, longitude });
@@ -543,21 +537,6 @@ export function buildForecastUrl(place) {
   return url.toString();
 }
 
-export function buildArchiveUrl(place) {
-  const { latitude, longitude } = placeCoordinates(place);
-  const url = new URL(ARCHIVE_URL);
-  url.search = new URLSearchParams({
-    latitude: String(latitude),
-    longitude: String(longitude),
-    start_date: LOCATION_CONFIG.archiveStartDate,
-    end_date: LOCATION_CONFIG.archiveEndDate,
-    daily: "precipitation_sum",
-    timezone: LOCATION_CONFIG.timezone,
-    models: "era5",
-  }).toString();
-  return url.toString();
-}
-
 export function buildWeatherNext3Url(place) {
   const { latitude, longitude } = placeCoordinates(place);
   const url = new URL(ENSEMBLE_URL);
@@ -652,26 +631,7 @@ function longestRun(flags) {
   return best;
 }
 
-export function percentileRank(values, value) {
-  if (!Array.isArray(values) || values.length === 0) return null;
-  const less = values.filter((candidate) => candidate < value).length;
-  const equal = values.filter((candidate) => candidate === value).length;
-  return 100.0 * (less + 0.5 * equal) / values.length;
-}
-
-function quantile(values, pct) {
-  if (!Array.isArray(values) || values.length === 0) return null;
-  const ordered = [...values].sort((a, b) => a - b);
-  if (ordered.length === 1) return ordered[0];
-  const position = ((ordered.length - 1) * pct) / 100.0;
-  const lower = Math.floor(position);
-  const upper = Math.ceil(position);
-  if (lower === upper) return ordered[lower];
-  const fraction = position - lower;
-  return ordered[lower] * (1.0 - fraction) + ordered[upper] * fraction;
-}
-
-export function evaluateDrySpell({ dates, precipitation, popMax = [], baselineTotals = [] }) {
+export function evaluateDrySpell({ dates, precipitation, popMax = [] }) {
   const required = LOCATION_CONFIG.windowDays;
   if (!Array.isArray(dates) || dates.length !== required) {
     throw new Error(`预报窗口应为 ${required} 天。`);
@@ -691,11 +651,6 @@ export function evaluateDrySpell({ dates, precipitation, popMax = [], baselineTo
   const popBelowDays = pops.filter((value) => value !== null && value < LOCATION_CONFIG.dailyPopLowPct).length;
   const allDaysPopLow = popComplete && popBelowDays === required;
   const popMaxPct = popComplete ? roundTo(Math.max(...pops), 1) : null;
-  const validBaseline = Array.isArray(baselineTotals)
-    ? baselineTotals.map((value) => toFiniteNumber(value)).filter((value) => value !== null)
-    : [];
-  const baselineUsable = validBaseline.length >= LOCATION_CONFIG.minimumBaselineWindows;
-  const percentile = baselineUsable ? percentileRank(validBaseline, total) : null;
 
   const highestPop = popComplete
     ? `${Number.isInteger(popMaxPct) ? popMaxPct : popMaxPct.toFixed(1)}%`
@@ -729,14 +684,6 @@ export function evaluateDrySpell({ dates, precipitation, popMax = [], baselineTo
       actual_text: `${maxDryStreak} 天`,
       passed: maxDryStreak >= LOCATION_CONFIG.dryStreakMinDays,
     },
-    {
-      id: "historical_low_percentile",
-      label: "历史同期处于较低分位",
-      threshold_text: `经验百分位 ≤${LOCATION_CONFIG.historyLowPercentile}`,
-      actual_text: percentile !== null ? `第 ${percentile.toFixed(1)} 百分位` : "无历史基准",
-      passed: percentile !== null && percentile <= LOCATION_CONFIG.historyLowPercentile,
-      available: percentile !== null,
-    },
   ];
   const criteriaMet = criteria.filter((criterion) => criterion.passed).length;
   const status = criteriaMet === criteria.length ? "ALERT" : criteriaMet >= 3 ? "WATCH" : "NORMAL";
@@ -748,7 +695,6 @@ export function evaluateDrySpell({ dates, precipitation, popMax = [], baselineTo
     pop_complete: popComplete,
     pop_below_30_days: popBelowDays,
     pop_max_pct: popMaxPct,
-    history_percentile: percentile === null ? null : roundTo(percentile, 1),
     criteria,
     criteria_total: criteria.length,
     criteria_met: criteriaMet,
@@ -816,85 +762,6 @@ export function buildForecastOutlook(payload) {
     endDate: times15[times15.length - 1],
     days,
     current: normalizeCurrent(payload.current),
-  };
-}
-
-function archiveValueMap(payload) {
-  const daily = payload?.daily;
-  const times = daily?.time;
-  const values = daily?.precipitation_sum;
-  if (!Array.isArray(times) || !Array.isArray(values) || times.length !== values.length) {
-    throw new Error("历史日雨量数据结构不完整。");
-  }
-  const mapping = new Map();
-  for (let index = 0; index < times.length; index += 1) {
-    if (!isDateOnly(times[index])) continue;
-    const value = toFiniteNumber(values[index]);
-    if (value !== null) mapping.set(times[index], value);
-  }
-  return mapping;
-}
-
-export function buildHistoricalBaseline(payload, windowStart) {
-  if (!isDateOnly(windowStart)) throw new Error("历史基准的起日无效。");
-  const mapping = archiveValueMap(payload);
-  const [startYear, startMonth, startDay] = windowStart.split("-").map(Number);
-  const windows = [];
-  for (let year = LOCATION_CONFIG.baselineFirstYear; year <= LOCATION_CONFIG.baselineLastYear; year += 1) {
-    const probe = new Date(Date.UTC(year, startMonth - 1, startDay));
-    if (probe.getUTCFullYear() !== year || probe.getUTCMonth() !== startMonth - 1 || probe.getUTCDate() !== startDay) continue;
-    let total = 0;
-    let complete = true;
-    for (let offset = 0; offset < LOCATION_CONFIG.windowDays; offset += 1) {
-      const day = addDays(probe.toISOString().slice(0, 10), offset);
-      const value = mapping.get(day);
-      if (value === undefined) {
-        complete = false;
-        break;
-      }
-      total += value;
-    }
-    if (complete) windows.push({ year, totalMm: roundTo(total, 2) });
-  }
-  const totals = windows.map((window) => window.totalMm).sort((a, b) => a - b);
-  const sampleCount = totals.length;
-  if (sampleCount < LOCATION_CONFIG.minimumBaselineWindows) {
-    return {
-      available: false,
-      sampleCount,
-      required: LOCATION_CONFIG.minimumBaselineWindows,
-      totals: [],
-      medianMm: null,
-      p20Mm: null,
-      minMm: null,
-      maxMm: null,
-      notice: `历史同期完整样本仅 ${sampleCount} 个（至少需要 ${LOCATION_CONFIG.minimumBaselineWindows} 个），未计算历史百分位。`,
-    };
-  }
-  return {
-    available: true,
-    sampleCount,
-    required: LOCATION_CONFIG.minimumBaselineWindows,
-    totals,
-    medianMm: roundTo(quantile(totals, 50), 1),
-    p20Mm: roundTo(quantile(totals, 20), 1),
-    minMm: roundTo(totals[0], 1),
-    maxMm: roundTo(totals[totals.length - 1], 1),
-    notice: "",
-  };
-}
-
-function emptyBaseline(notice = "") {
-  return {
-    available: false,
-    sampleCount: 0,
-    required: LOCATION_CONFIG.minimumBaselineWindows,
-    totals: [],
-    medianMm: null,
-    p20Mm: null,
-    minMm: null,
-    maxMm: null,
-    notice,
   };
 }
 
@@ -1008,19 +875,17 @@ function alignDailySeriesPrefix(targetDates, times, precipValues, popValues = nu
   return days;
 }
 
-function summarizeModelEvaluation(meta, days, baselineTotals, { fallbackNotice = "", windowDays = LOCATION_CONFIG.windowDays } = {}) {
+function summarizeModelEvaluation(meta, days, { fallbackNotice = "", windowDays = LOCATION_CONFIG.windowDays } = {}) {
   const evaluation = evaluateDrySpell({
     dates: days.map((day) => day.date),
     precipitation: days.map((day) => day.precipitationMm),
     popMax: days.map((day) => day.popMaxPct),
-    baselineTotals,
   });
   const popMissing = !evaluation.pop_complete;
-  const baselineMissing = baselineTotals.length < LOCATION_CONFIG.minimumBaselineWindows;
-  const comparableCriteriaTotal = evaluation.criteria_total - (popMissing ? 1 : 0) - (baselineMissing ? 1 : 0);
+  const comparableCriteriaTotal = evaluation.criteria_total - (popMissing ? 1 : 0);
   const noteParts = [];
   if (fallbackNotice) noteParts.push(fallbackNotice);
-  else if (!meta.hasPop) noteParts.push("该模型不提供降雨概率，最多按 4 项对比");
+  else if (!meta.hasPop) noteParts.push("该模型不提供降雨概率，最多按 3 项对比");
   else if (popMissing) noteParts.push("降雨概率有缺失，按可比项展示");
   return {
     key: meta.key,
@@ -1029,6 +894,7 @@ function summarizeModelEvaluation(meta, days, baselineTotals, { fallbackNotice =
     badge: meta.badge,
     subtitle: meta.subtitle,
     isPrimary: meta.isPrimary,
+    isEnsembleMean: Boolean(meta.isEnsembleMean),
     hasPop: meta.hasPop && !popMissing,
     available: true,
     is_partial: false,
@@ -1041,7 +907,6 @@ function summarizeModelEvaluation(meta, days, baselineTotals, { fallbackNotice =
     rainy_days: evaluation.rainy_days,
     max_dry_streak_days: evaluation.max_dry_streak_days,
     pop_max_pct: evaluation.pop_max_pct,
-    history_percentile: evaluation.history_percentile,
     criteria_met: evaluation.criteria_met,
     criteria_total: evaluation.criteria_total,
     comparable_criteria_total: Math.max(0, comparableCriteriaTotal),
@@ -1057,6 +922,7 @@ function unavailableModelEntry(meta, errorMessage, windowDays = LOCATION_CONFIG.
     badge: meta.badge,
     subtitle: meta.subtitle,
     isPrimary: meta.isPrimary,
+    isEnsembleMean: Boolean(meta.isEnsembleMean),
     hasPop: false,
     available: false,
     is_partial: false,
@@ -1069,9 +935,8 @@ function unavailableModelEntry(meta, errorMessage, windowDays = LOCATION_CONFIG.
     rainy_days: null,
     max_dry_streak_days: null,
     pop_max_pct: null,
-    history_percentile: null,
     criteria_met: null,
-    criteria_total: 5,
+    criteria_total: 4,
     comparable_criteria_total: 0,
     status: "UNKNOWN",
   };
@@ -1091,6 +956,7 @@ function partialModelEntry(meta, days, targetDates) {
     badge: meta.badge,
     subtitle: meta.subtitle,
     isPrimary: meta.isPrimary,
+    isEnsembleMean: Boolean(meta.isEnsembleMean),
     hasPop: false,
     available: true,
     is_partial: true,
@@ -1103,7 +969,6 @@ function partialModelEntry(meta, days, targetDates) {
     rainy_days: rainyDays,
     max_dry_streak_days: maxDryStreak,
     pop_max_pct: null,
-    history_percentile: null,
     criteria_met: null,
     criteria_total: null,
     comparable_criteria_total: 0,
@@ -1118,14 +983,12 @@ export function buildModelComparison({
   weatherNext3Error = "",
   comparisonPayload = null,
   comparisonError = "",
-  baselineTotals = [],
 }) {
-  const validBaseline = Array.isArray(baselineTotals) ? baselineTotals : [];
   const windowDays = targetDates.length;
   const models = [];
 
   const primaryMeta = COMPARISON_MODELS[0];
-  models.push(summarizeModelEvaluation(primaryMeta, bestMatchDays, validBaseline, { windowDays }));
+  models.push(summarizeModelEvaluation(primaryMeta, bestMatchDays, { windowDays }));
 
   const wn3Meta = COMPARISON_MODELS[1];
   if (weatherNext3Payload?.daily) {
@@ -1136,7 +999,7 @@ export function buildModelComparison({
       null,
     );
     if (wn3Days && wn3Days.length === windowDays) {
-      models.push(summarizeModelEvaluation(wn3Meta, wn3Days, validBaseline, { windowDays }));
+      models.push(summarizeModelEvaluation(wn3Meta, wn3Days, { windowDays }));
     } else if (wn3Days && wn3Days.length >= Math.min(MINIMUM_PARTIAL_COMPARISON_DAYS, windowDays)) {
       models.push(partialModelEntry(wn3Meta, wn3Days, targetDates));
     } else if (wn3Days) {
@@ -1164,7 +1027,7 @@ export function buildModelComparison({
         ?? (singleComparisonModel ? daily.precipitation_probability_max : undefined);
       const aligned = alignDailySeries(targetDates, daily.time, precip, pop);
       if (aligned) {
-        models.push(summarizeModelEvaluation(meta, aligned, validBaseline, { windowDays }));
+        models.push(summarizeModelEvaluation(meta, aligned, { windowDays }));
       } else {
         models.push(unavailableModelEntry(meta, `返回日期不完整，未能对齐 ${windowDays} 天窗口`, windowDays));
       }
@@ -1240,9 +1103,8 @@ export function buildModelComparison({
 
 export async function fetchLocationOutlook(place, { fetchImpl = globalThis.fetch, signal } = {}) {
   if (!place || !String(place.name ?? "").trim()) throw new Error("地点信息不完整。");
-  const [forecastResult, archiveResult, wn3Result, comparisonResult] = await Promise.allSettled([
+  const [forecastResult, wn3Result, comparisonResult] = await Promise.allSettled([
     requestJson(buildForecastUrl(place), { fetchImpl, signal, label: "天气预报" }),
-    requestJson(buildArchiveUrl(place), { fetchImpl, signal, label: "历史同期数据" }),
     requestJson(buildWeatherNext3Url(place), { fetchImpl, signal, label: "WeatherNext 3 集合均值" }),
     requestJson(buildComparisonForecastUrl(place), { fetchImpl, signal, label: "多模型对比预报" }),
   ]);
@@ -1257,29 +1119,10 @@ export async function fetchLocationOutlook(place, { fetchImpl = globalThis.fetch
     throw new Error(`天气预报数据格式异常：${error.message}`);
   }
 
-  let baseline;
-  let warning = "";
-  if (archiveResult.status === "fulfilled") {
-    try {
-      baseline = buildHistoricalBaseline(archiveResult.value, forecast.startDate);
-      if (!baseline.available) warning = baseline.notice;
-    } catch (error) {
-      baseline = emptyBaseline();
-      warning = `历史同期数据格式异常，本次只计算前四项判据。（${error.message}）`;
-    }
-  } else if (isAbortError(archiveResult.reason)) {
-    throw archiveResult.reason;
-  } else {
-    baseline = emptyBaseline();
-    warning = `历史同期数据暂时不可用（${archiveResult.reason?.message || "请求失败"}），本次只计算前四项判据。`;
-  }
-
-  const baselineTotals = baseline.available ? baseline.totals : [];
   const evaluation = evaluateDrySpell({
     dates: forecast.days.map((day) => day.date),
     precipitation: forecast.days.map((day) => day.precipitationMm),
     popMax: forecast.days.map((day) => day.popMaxPct),
-    baselineTotals,
   });
 
   const modelComparison = buildModelComparison({
@@ -1289,7 +1132,6 @@ export async function fetchLocationOutlook(place, { fetchImpl = globalThis.fetch
     weatherNext3Error: wn3Result.status === "rejected" ? (wn3Result.reason?.message || "请求失败") : "",
     comparisonPayload: comparisonResult.status === "fulfilled" ? comparisonResult.value : null,
     comparisonError: comparisonResult.status === "rejected" ? (comparisonResult.reason?.message || "请求失败") : "",
-    baselineTotals,
   });
 
   return {
@@ -1300,8 +1142,6 @@ export async function fetchLocationOutlook(place, { fetchImpl = globalThis.fetch
     days: forecast.days,
     current: forecast.current,
     ...evaluation,
-    baseline,
     modelComparison,
-    warning,
   };
 }

@@ -377,24 +377,12 @@ function locationCurrentTime(value) {
 function locationVerdictCopy(report) {
   const count = toFinite(report.criteria_met) ?? 0;
   if (report.status === "ALERT") {
-    return `未来 15 天五项少雨判据全部成立，累计约 ${formatNumber(report.total_mm)} mm。这是模型估算，请继续留意最新预报与现场雨情。`;
+    return `未来 15 天四项少雨判据全部成立，累计约 ${formatNumber(report.total_mm)} mm。这是模型估算，请继续留意最新预报与现场雨情。`;
   }
   if (report.status === "WATCH") {
-    if (report.warning) {
-      return `目前有 ${count}/5 项判据成立；历史同期数据未参与，本次最多只按四项评估，仍属少雨观察，不是五项齐备的少雨警报。`;
-    }
-    return `已有 ${count}/5 项成立，属于少雨观察；只有五项同时成立才是少雨警报。`;
+    return `已有 ${count}/4 项成立，属于少雨观察；只有四项同时成立才是少雨警报。`;
   }
-  return `目前有 ${count}/5 项判据成立，没有同时出现五项少雨信号。这只是模型估算，不是正式警报。`;
-}
-
-function locationHistoryNote(report) {
-  const baseline = report.baseline || {};
-  if (baseline.available) {
-    return `历史同期：ERA5 再分析 1991–2020 年共 ${baseline.sampleCount} 个同月同日 15 天窗口（跳过 2 月 29 日）；本轮累计排在第 ${formatNumber(report.history_percentile)} 百分位。历史为格点估算，不是本站雨量计。`;
-  }
-  const notice = String(baseline.notice || "历史同期样本不足或暂时不可用").replace(/[。；\s]+$/g, "");
-  return `历史同期：${notice}。本次只有前四项可评估，最高只能判为少雨观察，不会触发五项齐备的少雨警报。`;
+  return `目前有 ${count}/4 项判据成立，没有同时出现四项少雨信号。这只是模型估算，不是正式警报。`;
 }
 
 function updateDaysScrollButtons(scroller) {
@@ -426,7 +414,7 @@ function bindDaysScrollControls() {
   window.requestAnimationFrame(() => updateDaysScrollButtons(scroller));
 }
 
-function buildDailyCardsHtml(days, { hasPop = true } = {}) {
+function buildDailyCardsHtml(days, { isEnsembleMean = false } = {}) {
   const safeDays = Array.isArray(days) ? days : [];
   const maxMm = Math.max(1, ...safeDays.map((day) => toFinite(day.precipitationMm) ?? 0));
   return safeDays.map((day) => {
@@ -435,12 +423,12 @@ function buildDailyCardsHtml(days, { hasPop = true } = {}) {
     const isRain = Boolean(day.isRainDay);
     const safeMm = mm === null ? 0 : Math.max(0, mm);
     const barHeight = Math.max(4, Math.round(4 + 34 * Math.min(1, safeMm / maxMm)));
-    const popLabel = !hasPop
+    const popLabel = isEnsembleMean
       ? "集合均值"
       : pop === null
         ? "概率 —"
         : `概率 ${Math.round(pop)}%`;
-    const popAria = !hasPop
+    const popAria = isEnsembleMean
       ? "集合均值不含概率"
       : pop === null
         ? "降雨概率缺失"
@@ -512,10 +500,7 @@ function renderModelComparisonHtml(modelComparison, activeKey) {
     const coverage = `${model.coverage_days || 0}/${model.window_days || windowDays} 天`;
     const criteriaText = isPartial
       ? ""
-      : model.comparable_criteria_total < 5
-        ? `${model.criteria_met}/${model.comparable_criteria_total} 项`
-        : `${model.criteria_met}/5 项`;
-    const histText = model.history_percentile === null ? "—" : `P${formatNumber(model.history_percentile)}`;
+      : `${model.criteria_met}/${model.comparable_criteria_total} 项`;
     const subtitle = model.notice ? `${model.subtitle} · ${model.notice}` : model.subtitle;
     const statusPill = isPartial
       ? `<span class="model-status-pill" data-tone="partial">部分可用 · ${escapeHtml(coverage)}</span>`
@@ -526,8 +511,7 @@ function renderModelComparisonHtml(modelComparison, activeKey) {
           <span>最长无雨 <b>${escapeHtml(text(model.max_dry_streak_days))} 天</b></span>`
       : `
           <span>雨日 <b>${escapeHtml(text(model.rainy_days))} 天</b></span>
-          <span>最长无雨 <b>${escapeHtml(text(model.max_dry_streak_days))} 天</b></span>
-          <span>历史分位 <b>${escapeHtml(histText)}</b></span>`;
+          <span>最长无雨 <b>${escapeHtml(text(model.max_dry_streak_days))} 天</b></span>`;
     return `
       <button class="model-row ${isActive ? "is-active" : ""} ${isWn3 ? "is-wn3" : ""} ${isPartial ? "is-partial" : ""}" type="button" data-model-switch="${escapeHtml(model.key)}" aria-pressed="${isActive ? "true" : "false"}" title="点击切换下方逐日雨量图">
         <div class="model-row-name">
@@ -564,7 +548,7 @@ function renderModelComparisonHtml(modelComparison, activeKey) {
       </div>
       <span class="model-consensus-diff">${escapeHtml(deltaText)}</span>
     </div>
-    <p class="model-consensus-note">共识是速读辅助：只统计完整覆盖 ${windowDays} 天的模型，比较各模型的少雨状态和 ${windowDays} 天累计雨量；主判定仍以上方 best_match 的五项判据为准。</p>
+    <p class="model-consensus-note">共识是速读辅助：只统计完整覆盖 ${windowDays} 天的模型，比较各模型的少雨状态和 ${windowDays} 天累计雨量；主判定仍以上方 best_match 的四项判据为准。</p>
     <div class="model-compare-list" role="group" aria-label="${models.length} 个天气模型的逐日雨量对比">${rowsHtml}</div>`;
 }
 
@@ -576,7 +560,7 @@ function getActiveDaysModel(report) {
     key: "best_match",
     shortLabel: "best_match",
     label: "Open-Meteo best_match",
-    hasPop: true,
+    isEnsembleMean: false,
     days: Array.isArray(report?.days) ? report.days : [],
   };
 }
@@ -598,7 +582,7 @@ function updateActiveDaysModelView(modelKey) {
   state.activeDaysModelKey = modelKey;
   const result = $("location-result");
   const list = result.querySelector(".location-days-list");
-  if (list) list.innerHTML = buildDailyCardsHtml(target.days, { hasPop: target.hasPop });
+  if (list) list.innerHTML = buildDailyCardsHtml(target.days, { isEnsembleMean: target.isEnsembleMean });
   const heading = result.querySelector(".location-days-model-label");
   if (heading) heading.textContent = daysModelHeading(target);
   result.querySelectorAll("[data-model-switch]").forEach((button) => {
@@ -630,7 +614,7 @@ function renderLocationReport(report) {
   const criteria = Array.isArray(report.criteria) ? report.criteria : [];
   const place = report.place || {};
   const met = toFinite(report.criteria_met) ?? criteria.filter((criterion) => criterion.passed).length;
-  const total = toFinite(report.criteria_total) ?? 5;
+  const total = toFinite(report.criteria_total) ?? 4;
   const temperature = toFinite(current.temperatureC);
   const humidity = toFinite(current.humidityPct);
   const wind = toFinite(current.windSpeedKmh);
@@ -639,10 +623,9 @@ function renderLocationReport(report) {
 
   const criteriaHtml = criteria.map((item, index) => {
     const passed = Boolean(item.passed);
-    const unavailable = item.available === false;
-    const stateLabel = passed ? "✓ 成立" : unavailable ? "— 无基准" : "○ 未成立";
+    const stateLabel = passed ? "✓ 成立" : "○ 未成立";
     return `
-      <li class="criterion ${passed ? "pass" : "fail"}${unavailable ? " is-unavailable" : ""}">
+      <li class="criterion ${passed ? "pass" : "fail"}">
         <div class="criterion-top">
           <span class="criterion-index">${String(index + 1).padStart(2, "0")}</span>
           <span class="criterion-state">${stateLabel}</span>
@@ -656,16 +639,12 @@ function renderLocationReport(report) {
   const comparisonModels = Array.isArray(report.modelComparison?.models) ? report.modelComparison.models : [];
   const activeModel = getActiveDaysModel(report);
   state.activeDaysModelKey = activeModel.key;
-  const daysHtml = buildDailyCardsHtml(activeModel.days, { hasPop: activeModel.hasPop });
+  const daysHtml = buildDailyCardsHtml(activeModel.days, { isEnsembleMean: activeModel.isEnsembleMean });
   const tabsHtml = comparisonModels.filter((model) => model.available).map((model) => {
     const active = model.key === activeModel.key;
     return `<button class="days-model-tab ${active ? "is-active" : ""}" type="button" data-model-switch="${escapeHtml(model.key)}" aria-pressed="${active ? "true" : "false"}">${escapeHtml(model.shortLabel)}</button>`;
   }).join("");
   const comparisonHtml = renderModelComparisonHtml(report.modelComparison, activeModel.key);
-
-  const warning = report.warning
-    ? `<div class="location-warning" role="note"><strong>提示：</strong>${escapeHtml(report.warning)}</div>`
-    : "";
 
   const result = $("location-result");
   result.innerHTML = `
@@ -681,7 +660,6 @@ function renderLocationReport(report) {
       </div>
     </div>
     <div class="location-result-body">
-      ${warning}
       <div class="location-now">
         <div class="location-now-main">
           <span class="mini-label">${escapeHtml(current.observedAt ? `当前 · ${locationCurrentTime(current.observedAt)} MYT` : "当前")}</span>
@@ -694,7 +672,7 @@ function renderLocationReport(report) {
         </div>
       </div>
       <div class="location-subhead">
-        <h3>五项少雨判据</h3>
+        <h3>四项少雨判据</h3>
         <span>${escapeHtml(formatDateShort(report.startDate))} — ${escapeHtml(formatDateShort(report.endDate))} · 15 天（主参考 best_match）</span>
       </div>
       <ol class="criteria-grid location-criteria-list">${criteriaHtml}</ol>
@@ -716,8 +694,7 @@ function renderLocationReport(report) {
       <div class="location-days-scroll" id="location-days-scroll" role="region" tabindex="0" aria-label="未来 15 天逐日雨量，可横向滚动">
         <div class="location-days-list" role="list">${daysHtml}</div>
       </div>
-      <p class="location-history-note">${escapeHtml(locationHistoryNote(report))}</p>
-      <p class="location-credit">地点搜索：OpenStreetMap Nominatim（有匹配时优先），无结果时回退 Open-Meteo 地名库；坐标也可来自经纬度输入、Google Maps 链接解析或 Leaflet + OpenStreetMap 地图选点（Google 链接仅在浏览器本地提取坐标，不调用 Google API）。预报与历史：Open-Meteo best_match（主判据）、Google DeepMind WeatherNext 3 集合均值（经 Open-Meteo Ensemble API）、ECMWF IFS 025 与 ERA5 再分析。数据为模型或格点估算，不是当地雨量计实测。生成于 ${escapeHtml(formatMYT(report.fetchedAt))} MYT。</p>
+      <p class="location-credit">地点搜索：OpenStreetMap Nominatim（有匹配时优先），无结果时回退 Open-Meteo 地名库；坐标也可来自经纬度输入、Google Maps 链接解析或 Leaflet + OpenStreetMap 地图选点（Google 链接仅在浏览器本地提取坐标，不调用 Google API）。预报：Open-Meteo best_match（主判据）、Google DeepMind WeatherNext 3 集合均值（经 Open-Meteo Ensemble API）与 ECMWF IFS 025。数据为模型或格点估算，不是当地雨量计实测。生成于 ${escapeHtml(formatMYT(report.fetchedAt))} MYT。</p>
     </div>`;
   result.hidden = false;
   bindDaysScrollControls();
@@ -731,7 +708,7 @@ async function loadLocationOutlook(place, request) {
   const result = $("location-result");
   result.hidden = true;
   result.innerHTML = "";
-  setLocationStatus(`正在获取「${place.name}」的 15 天预报与历史同期数据…`, "info");
+  setLocationStatus(`正在获取「${place.name}」的 15 天预报与多模型对比数据…`, "info");
   try {
     const needsReverse = place.source === "coordinates"
       && (place.name === "地图选点" || place.name === "坐标点");
@@ -809,7 +786,7 @@ async function handleLocationSubmit(event) {
     clearLocationMapSelection({ restoreView: false });
     $("location-input").value = formatCoordinatePair(target.latitude, target.longitude);
     setLocationMapPoint(target, { center: true });
-    setLocationStatus("已识别坐标，正在获取 15 天预报与历史同期数据…", "info");
+    setLocationStatus("已识别坐标，正在获取 15 天预报与多模型对比数据…", "info");
     await loadLocationOutlook(target, request);
     return;
   }
