@@ -1,8 +1,9 @@
-const CACHE_VERSION = "durian-rain-shell-v18";
+const CACHE_VERSION = "durian-rain-shell-v19";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
   "./styles.css",
+  "./theme-island.css",
   "./app.js",
   "./core.mjs",
   "./location.mjs",
