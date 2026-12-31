@@ -135,43 +135,6 @@ html[data-theme="island"] .location-section {
   margin-bottom: 22px;
 }
 
-html[data-theme="island"] .island-ribbon {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: fit-content;
-  margin: 0 0 15px;
-  padding: 5px 12px;
-  color: #1a7b8c;
-  border: 1px solid rgba(17, 143, 164, 0.17);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.55);
-  font-size: 10px;
-  font-weight: 650;
-  line-height: 1.5;
-  letter-spacing: 0.05em;
-}
-
-html[data-theme="island"] .island-sun {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #ffbe40;
-  box-shadow: 0 0 0 3px rgba(255, 190, 64, 0.2);
-}
-
-html[data-theme="island"] .island-ribbon-code {
-  margin-left: 5px;
-  padding-left: 9px;
-  border-left: 1px solid rgba(17, 143, 164, 0.25);
-  font-family: var(--mono);
-  font-size: 9px;
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  opacity: 0.78;
-}
-
 html[data-theme="island"] .location-heading {
   position: relative;
   z-index: 0;
@@ -205,34 +168,6 @@ html[data-theme="island"] .location-heading > div {
   min-width: 0;
 }
 
-html[data-theme="island"] .location-heading .section-kicker {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 18px;
-  padding: 6px 14px 6px 11px;
-  color: #0a8097;
-  border: 1px solid #c9e9ed;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.86);
-  box-shadow: 0 8px 16px -14px rgba(15, 123, 144, 0.4);
-  font-size: 11.5px;
-  font-weight: 700;
-  line-height: 1.5;
-  letter-spacing: 0.01em;
-  text-transform: none;
-}
-
-html[data-theme="island"] .location-heading .section-kicker::before {
-  content: "";
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--island-sun);
-  box-shadow: 0 0 0 3px rgba(255, 198, 72, 0.22);
-}
-
 html[data-theme="island"] .location-heading h1 {
   margin: 0;
   color: #0a3441;
@@ -249,35 +184,6 @@ html[data-theme="island"] .island-highlight {
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
-}
-
-html[data-theme="island"] .location-badge {
-  flex: 0 0 auto;
-  align-self: center;
-  margin: 0 0 10px;
-  padding: 8px 14px 8px 28px;
-  color: #256672;
-  border: 1px solid #d2eef1;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.88);
-  box-shadow: 0 10px 22px -18px rgba(9, 105, 125, 0.5);
-  font-size: 11.5px;
-  font-weight: 600;
-  line-height: 1.45;
-  position: relative;
-}
-
-html[data-theme="island"] .location-badge::before {
-  content: "";
-  position: absolute;
-  top: 50%;
-  left: 13px;
-  width: 8px;
-  height: 8px;
-  margin-top: -4px;
-  border-radius: 50%;
-  background: #ffbe40;
-  box-shadow: 0 0 0 3px rgba(255, 190, 64, 0.22);
 }
 
 html[data-theme="island"] .location-intro {
@@ -1627,10 +1533,6 @@ html[data-theme="island"] .toast {
     top: -44px;
   }
 
-  html[data-theme="island"] .location-badge {
-    align-self: flex-start;
-    margin-bottom: 0;
-  }
 }
 
 @media (max-width: 700px) {
@@ -1674,19 +1576,10 @@ html[data-theme="island"] .toast {
     display: none;
   }
 
-  html[data-theme="island"] .location-heading .section-kicker {
-    margin-bottom: 13px;
-    font-size: 10.5px;
-  }
-
   html[data-theme="island"] .location-heading h1 {
     font-size: clamp(2.38rem, 11.2vw, 3.25rem);
     line-height: 1.15;
     letter-spacing: -0.04em;
-  }
-
-  html[data-theme="island"] .location-badge {
-    font-size: 10.5px;
   }
 
   html[data-theme="island"] .location-intro {
