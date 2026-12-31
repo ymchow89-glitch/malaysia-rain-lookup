@@ -763,6 +763,7 @@ export function buildForecastOutlook(payload) {
       popMaxPct: popMax[index] === null ? null : roundTo(popMax[index], 1),
       peakHour: peak?.hour ?? null,
       peakPrecipitationMm: peak ? peak.peakPrecipitationMm : null,
+      hourlyPrecipitationMm: peak?.hours ?? null,
       isRainDay: precipitation[index] >= LOCATION_CONFIG.rainyDayMm,
     };
   });
@@ -818,12 +819,14 @@ function hourlyPrecipitationPeaks(targetDates, hourly, modelKey = null) {
     let complete = true;
     let peakHour = 0;
     let peakMm = -1;
+    const hours = [];
     for (let hour = 0; hour < 24; hour += 1) {
       if (!bucket.has(hour) || bucket.get(hour) === null) {
         complete = false;
         break;
       }
-      const mm = bucket.get(hour);
+      const mm = roundTo(bucket.get(hour), 2);
+      hours.push(mm);
       if (mm > peakMm) {
         peakMm = mm;
         peakHour = hour;
@@ -833,9 +836,22 @@ function hourlyPrecipitationPeaks(targetDates, hourly, modelKey = null) {
     peaks.set(date, {
       hour: peakMm === 0 ? null : peakHour,
       peakPrecipitationMm: roundTo(peakMm, 2),
+      hours,
     });
   }
   return peaks;
+}
+
+// Rainfall-rate bands for the schematic animation. Values are hourly rainfall
+// amounts in mm/h from the forecast model, not a storm-warning classification.
+export function rainIntensityBand(mmPerHour) {
+  const mm = toFiniteNumber(mmPerHour);
+  if (mm === null) return { key: "unknown", label: "雨量未知" };
+  if (mm <= 0) return { key: "none", label: "无雨" };
+  if (mm < 2.5) return { key: "light", label: "小雨" };
+  if (mm < 8) return { key: "moderate", label: "中雨" };
+  if (mm < 16) return { key: "heavy", label: "大雨" };
+  return { key: "storm", label: "暴雨" };
 }
 
 function isAbortError(error) {
@@ -920,6 +936,7 @@ function alignDailySeries(targetDates, times, precipValues, popValues = null, ho
       popMaxPct: pop === null ? null : roundTo(pop, 1),
       peakHour: peak?.hour ?? null,
       peakPrecipitationMm: peak ? peak.peakPrecipitationMm : null,
+      hourlyPrecipitationMm: peak?.hours ?? null,
       isRainDay: mm >= LOCATION_CONFIG.rainyDayMm,
     });
   }
@@ -948,6 +965,7 @@ function alignDailySeriesPrefix(targetDates, times, precipValues, popValues = nu
       popMaxPct: pop === null ? null : roundTo(pop, 1),
       peakHour: peak?.hour ?? null,
       peakPrecipitationMm: peak ? peak.peakPrecipitationMm : null,
+      hourlyPrecipitationMm: peak?.hours ?? null,
       isRainDay: mm >= LOCATION_CONFIG.rainyDayMm,
     });
   }

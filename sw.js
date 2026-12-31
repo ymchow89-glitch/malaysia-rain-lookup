@@ -1,4 +1,4 @@
-const CACHE_VERSION = "durian-rain-shell-v17";
+const CACHE_VERSION = "durian-rain-shell-v18";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
@@ -6,6 +6,7 @@ const SHELL_ASSETS = [
   "./app.js",
   "./core.mjs",
   "./location.mjs",
+  "./rain-animation.mjs",
   "./vendor/leaflet/leaflet.css",
   "./vendor/leaflet/leaflet.js",
   "./vendor/leaflet/images/layers.png",

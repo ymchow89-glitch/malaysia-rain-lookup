@@ -13,9 +13,11 @@ import {
   fetchLocationOutlook,
   formatCoordinatePair,
   parseCoordinateTarget,
+  rainIntensityBand,
   reverseGeocodeMalaysia,
   searchMalaysiaPlaces,
 } from "./location.mjs";
+import { createRainScene } from "./rain-animation.mjs";
 
 const state = {
   deferredInstallPrompt: null,
@@ -29,6 +31,12 @@ const state = {
   locationMapSelected: null,
   lastReport: null,
   activeDaysModelKey: "best_match",
+  rainScene: null,
+  rainDay: null,
+  rainHours: null,
+  rainHour: 0,
+  rainPlaying: false,
+  rainTimer: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -104,6 +112,7 @@ function startLocationRequest() {
 }
 
 function clearLocationOutcome() {
+  destroyRainExperience();
   state.locationCandidates = [];
   state.locationSelectedIndex = -1;
   state.lastReport = null;
@@ -450,9 +459,9 @@ function buildDailyCardsHtml(days, { isEnsembleMean = false } = {}) {
         ? "降雨概率缺失"
         : `降雨概率 ${Math.round(pop)}%`;
     const peak = dailyPeakPresentation(day);
-    const aria = `${formatDateShort(day.date)} ${formatWeekday(day.date)}，${mm === null ? "雨量缺失" : `${formatNumber(mm)} 毫米`}，${peak.aria}，${popAria}，${isRain ? "雨日" : "非雨日"}`;
+    const aria = `${formatDateShort(day.date)} ${formatWeekday(day.date)}，${mm === null ? "雨量缺失" : `${formatNumber(mm)} 毫米`}，${peak.aria}，${popAria}，${isRain ? "雨日" : "非雨日"}。点击查看当天降雨动画`;
     return `
-      <div class="location-day ${isRain ? "is-rain" : ""}" role="listitem" aria-label="${escapeHtml(aria)}">
+      <button type="button" class="location-day ${isRain ? "is-rain" : ""}" data-rain-date="${escapeHtml(day.date)}" aria-pressed="false" aria-label="${escapeHtml(aria)}">
         <span class="location-day-date">${escapeHtml(formatDateShort(day.date))}<small>${escapeHtml(formatWeekday(day.date))}</small></span>
         <span class="location-day-bar-track" aria-hidden="true">
           <span class="location-day-bar" style="height:${barHeight}px"></span>
@@ -460,7 +469,7 @@ function buildDailyCardsHtml(days, { isEnsembleMean = false } = {}) {
         <strong>${escapeHtml(formatNumber(mm))}<small>mm</small></strong>
         <span class="location-day-peak">${escapeHtml(peak.label)}</span>
         <span class="location-day-pop">${escapeHtml(popLabel)}</span>
-      </div>`;
+      </button>`;
   }).join("");
 }
 
@@ -591,16 +600,297 @@ function daysModelHeading(model) {
   return model.shortLabel || model.label || "";
 }
 
+const RAIN_TICK_MS = 900;
+const RAIN_CAPTION_BASE = "雨丝越密、下落越快，表示该小时的雨量越大（单位 mm/h，马来西亚当地时间）。这是根据预报逐小时雨量生成的强度示意，不是实景画面或当地实测雨量。";
+
+function padHour(hour) {
+  return `${String(hour).padStart(2, "0")}:00`;
+}
+
+function formatRainRate(mm) {
+  const value = toFinite(mm);
+  if (value === null) return "—";
+  return value > 0 && value < 1 ? value.toFixed(2) : formatNumber(value);
+}
+
+function rainModelName(model) {
+  return model?.label || model?.shortLabel || "天气模型";
+}
+
+function syncRainCardSelection() {
+  const panel = $("location-rain-panel");
+  const activeDate = panel && !panel.hidden && state.rainDay ? state.rainDay.date : null;
+  document.querySelectorAll("#location-result .location-day").forEach((card) => {
+    const selected = Boolean(activeDate) && card.dataset.rainDate === activeDate;
+    card.classList.toggle("is-selected", selected);
+    card.setAttribute("aria-pressed", selected ? "true" : "false");
+  });
+}
+
+function bindDailyCardButtons(root = $("location-result")) {
+  if (!root) return;
+  root.querySelectorAll(".location-day[data-rain-date]").forEach((button) => {
+    button.addEventListener("click", () => handleRainCardClick(button));
+  });
+}
+
+function stopRainTicker() {
+  if (state.rainTimer) {
+    window.clearInterval(state.rainTimer);
+    state.rainTimer = null;
+  }
+}
+
+function updateRainPlayButton() {
+  const button = $("rain-toggle");
+  if (!button) return;
+  button.disabled = !Array.isArray(state.rainHours);
+  button.textContent = state.rainPlaying ? "⏸ 暂停" : "▶ 播放";
+  button.setAttribute("aria-label", state.rainPlaying ? "暂停降雨动画" : "播放降雨动画");
+}
+
+function paintRainHour(hour) {
+  const hours = state.rainHours;
+  if (!Array.isArray(hours)) return;
+  const next = Math.min(23, Math.max(0, Math.round(Number(hour) || 0)));
+  state.rainHour = next;
+  const mm = hours[next];
+  const band = rainIntensityBand(mm);
+  const hourLabel = $("rain-hour-label");
+  if (hourLabel) hourLabel.textContent = padHour(next);
+  const mmh = $("rain-mmh");
+  if (mmh) mmh.textContent = formatRainRate(mm);
+  const bandLabel = $("rain-band");
+  if (bandLabel) {
+    bandLabel.textContent = band.label;
+    bandLabel.dataset.band = band.key;
+  }
+  const stage = document.querySelector("#location-rain-panel .rain-stage");
+  if (stage) stage.dataset.band = band.key;
+  const canvas = $("rain-canvas");
+  if (canvas) {
+    canvas.setAttribute(
+      "aria-label",
+      `降雨强度示意动画：${padHour(next)}，雨强 ${formatRainRate(mm)} 毫米每小时（${band.label}）。`,
+    );
+  }
+  const slider = $("rain-hour-slider");
+  if (slider && Number(slider.value) !== next) slider.value = String(next);
+  const panel = $("location-rain-panel");
+  if (panel) {
+    panel.querySelectorAll(".rain-hour-col").forEach((col) => {
+      col.classList.toggle("is-active", Number(col.dataset.rainHour) === next);
+    });
+  }
+  if (state.rainScene) state.rainScene.setIntensity(mm);
+}
+
+function pauseRainPlayback() {
+  stopRainTicker();
+  state.rainPlaying = false;
+  if (state.rainScene) state.rainScene.stop();
+  updateRainPlayButton();
+}
+
+function playRainPlayback() {
+  if (!Array.isArray(state.rainHours)) return;
+  stopRainTicker();
+  state.rainPlaying = true;
+  if (state.rainScene) state.rainScene.start();
+  state.rainTimer = window.setInterval(() => {
+    if (document.hidden || !state.rainDay || !Array.isArray(state.rainHours)) return;
+    paintRainHour((state.rainHour + 1) % 24);
+  }, RAIN_TICK_MS);
+  updateRainPlayButton();
+}
+
+function toggleRainPlayback() {
+  if (state.rainPlaying) {
+    pauseRainPlayback();
+  } else {
+    playRainPlayback();
+  }
+}
+
+function buildRainHourlyHtml(hours) {
+  const maxMm = Math.max(0, ...hours);
+  return hours.map((mm, hour) => {
+    const height = maxMm > 0 ? Math.max(5, Math.round((mm / maxMm) * 100)) : 4;
+    const band = rainIntensityBand(mm);
+    return `<span class="rain-hour-col" data-rain-hour="${hour}" data-band="${band.key}"><i style="height:${height}%"></i></span>`;
+  }).join("");
+}
+
+function closeRainPanel({ clearSelection = true } = {}) {
+  pauseRainPlayback();
+  const panel = $("location-rain-panel");
+  if (panel) panel.hidden = true;
+  state.rainDay = null;
+  state.rainHours = null;
+  state.rainHour = 0;
+  if (clearSelection) syncRainCardSelection();
+}
+
+function destroyRainExperience() {
+  pauseRainPlayback();
+  if (state.rainScene) {
+    state.rainScene.destroy();
+    state.rainScene = null;
+  }
+  state.rainDay = null;
+  state.rainHours = null;
+  state.rainHour = 0;
+  const panel = $("location-rain-panel");
+  if (panel) panel.hidden = true;
+}
+
+function openRainPanel(day, model, { autoScroll = true } = {}) {
+  const panel = $("location-rain-panel");
+  if (!panel || !day) return;
+  pauseRainPlayback();
+  state.rainDay = day;
+  const hours = Array.isArray(day.hourlyPrecipitationMm)
+    && day.hourlyPrecipitationMm.length === 24
+    && day.hourlyPrecipitationMm.every((value) => typeof value === "number" && Number.isFinite(value) && value >= 0)
+    ? day.hourlyPrecipitationMm.slice()
+    : null;
+  state.rainHours = hours;
+  state.rainHour = 0;
+  state.rainPlaying = false;
+
+  $("rain-date-title").textContent = `${formatDateShort(day.date)} · ${formatWeekday(day.date)}`;
+  $("rain-model-name").textContent = rainModelName(model);
+  $("rain-total-mm").textContent = formatNumber(day.precipitationMm);
+  const peakNote = $("rain-peak-note");
+  if (peakNote) {
+    if (!hours) {
+      peakNote.textContent = "逐小时数据不完整";
+    } else if (toFinite(day.peakHour) !== null && toFinite(day.peakPrecipitationMm) > 0) {
+      peakNote.textContent = `雨峰 ${padHour(day.peakHour)} · ${formatRainRate(day.peakPrecipitationMm)} mm/h`;
+    } else {
+      peakNote.textContent = "当天逐小时均为无雨";
+    }
+  }
+
+  const canvas = $("rain-canvas");
+  const emptyNote = $("rain-stage-empty");
+  const stageHud = panel.querySelector(".rain-stage-hud");
+  const controls = panel.querySelector(".rain-controls");
+  const hourlyStrip = $("rain-hourly");
+  const slider = $("rain-hour-slider");
+  panel.hidden = false;
+
+  if (hours) {
+    canvas.hidden = false;
+    emptyNote.hidden = true;
+    if (stageHud) stageHud.hidden = false;
+    controls.hidden = false;
+    hourlyStrip.hidden = false;
+    slider.disabled = false;
+    hourlyStrip.innerHTML = buildRainHourlyHtml(hours);
+    const peakFromSeries = hours.reduce((best, mm, hour) => (mm > hours[best] ? hour : best), 0);
+    const startHour = Number.isInteger(day.peakHour) && day.peakHour >= 0 && day.peakHour <= 23
+      ? day.peakHour
+      : peakFromSeries;
+    if (!state.rainScene) {
+      state.rainScene = createRainScene(canvas, { intensityMmPerHour: hours[startHour] });
+    } else {
+      state.rainScene.resize();
+    }
+    paintRainHour(startHour);
+    const reducedMotion = Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+    const hasRain = hours.some((mm) => mm > 0);
+    let caption = RAIN_CAPTION_BASE;
+    if (!hasRain) caption += " 当天逐小时雨量均为 0 mm，画面保持无雨状态。";
+    if (reducedMotion) caption = `已遵循系统的“减少动态效果”设置暂停动画；可按“播放”主动查看。${caption}`;
+    $("rain-caption").textContent = caption;
+    if (!reducedMotion && hasRain) {
+      playRainPlayback();
+    } else {
+      state.rainPlaying = false;
+      state.rainScene.stop();
+      updateRainPlayButton();
+    }
+  } else {
+    canvas.hidden = true;
+    emptyNote.hidden = false;
+    // Never leave the previous day's hour or rain rate behind the empty notice.
+    if (stageHud) stageHud.hidden = true;
+    controls.hidden = true;
+    hourlyStrip.hidden = true;
+    hourlyStrip.innerHTML = "";
+    slider.disabled = true;
+    $("rain-caption").textContent = "这个日期的逐小时雨量不完整，无法按小时绘制降雨动画；全天累计雨量仍以上方数值为准。";
+    updateRainPlayButton();
+  }
+  panel.dataset.model = model?.key || "best_match";
+  syncRainCardSelection();
+  if (autoScroll) {
+    window.requestAnimationFrame(() => {
+      state.rainScene?.resize();
+      const rect = panel.getBoundingClientRect();
+      if (rect.top < 0 || rect.bottom > window.innerHeight - 12) {
+        const reduceMotion = Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+        panel.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+      }
+    });
+  }
+}
+
+function handleRainCardClick(button) {
+  const report = state.lastReport;
+  const date = button?.dataset?.rainDate;
+  const panel = $("location-rain-panel");
+  if (!report || !date || !panel) return;
+  const model = getActiveDaysModel(report);
+  const day = (Array.isArray(model.days) ? model.days : []).find((item) => item.date === date);
+  if (!day) return;
+  if (!panel.hidden && state.rainDay?.date === date) {
+    closeRainPanel();
+    return;
+  }
+  openRainPanel(day, model);
+}
+
+function bindRainExperienceControls() {
+  const panel = $("location-rain-panel");
+  if (!panel) return;
+  const closeButton = $("rain-close");
+  if (closeButton) closeButton.addEventListener("click", () => closeRainPanel());
+  const toggle = $("rain-toggle");
+  if (toggle) toggle.addEventListener("click", toggleRainPlayback);
+  const slider = $("rain-hour-slider");
+  if (slider) {
+    slider.addEventListener("input", (event) => {
+      pauseRainPlayback();
+      paintRainHour(Number(event.target.value));
+    });
+  }
+  const hourlyStrip = $("rain-hourly");
+  if (hourlyStrip) {
+    hourlyStrip.addEventListener("click", (event) => {
+      const col = event.target instanceof Element ? event.target.closest(".rain-hour-col") : null;
+      if (!col) return;
+      pauseRainPlayback();
+      paintRainHour(Number(col.dataset.rainHour));
+    });
+  }
+}
+
 function updateActiveDaysModelView(modelKey) {
   const report = state.lastReport;
   if (!report) return;
   const models = Array.isArray(report.modelComparison?.models) ? report.modelComparison.models : [];
   const target = models.find((model) => model.key === modelKey && model.available);
   if (!target) return;
+  closeRainPanel();
   state.activeDaysModelKey = modelKey;
   const result = $("location-result");
   const list = result.querySelector(".location-days-list");
-  if (list) list.innerHTML = buildDailyCardsHtml(target.days, { isEnsembleMean: target.isEnsembleMean });
+  if (list) {
+    list.innerHTML = buildDailyCardsHtml(target.days, { isEnsembleMean: target.isEnsembleMean });
+    bindDailyCardButtons(list);
+  }
   const heading = result.querySelector(".location-days-model-label");
   if (heading) heading.textContent = daysModelHeading(target);
   result.querySelectorAll("[data-model-switch]").forEach((button) => {
@@ -626,6 +916,7 @@ function bindModelSwitchControls() {
 }
 
 function renderLocationReport(report) {
+  destroyRainExperience();
   state.lastReport = report;
   const current = report.current || {};
   const meta = statusMeta(report.status);
@@ -709,14 +1000,53 @@ function renderLocationReport(report) {
         </div>
       </div>
       ${tabsHtml ? `<div class="days-model-tabs" role="group" aria-label="切换逐日雨量预报模型">${tabsHtml}</div>` : ""}
-      <div class="location-days-scroll" id="location-days-scroll" role="region" tabindex="0" aria-label="未来 15 天逐日雨量，可横向滚动">
-        <div class="location-days-list" role="list">${daysHtml}</div>
+      <div class="location-days-scroll" id="location-days-scroll" role="region" tabindex="0" aria-label="未来 15 天逐日雨量，可横向滚动；点击某一天查看当天降雨动画">
+        <div class="location-days-list" role="group" aria-label="逐日雨量，选择一天查看降雨动画">${daysHtml}</div>
       </div>
+      <p class="rain-hint"><span class="rain-hint-drop" aria-hidden="true"></span>点按任意一天，查看当天逐小时降雨动画</p>
+      <section class="rain-panel" id="location-rain-panel" aria-label="逐日降雨动画" hidden>
+        <div class="rain-panel-head">
+          <div class="rain-panel-title">
+            <p class="rain-panel-kicker">逐日降雨动画 · <span id="rain-model-name">best_match</span></p>
+            <h3 id="rain-date-title">—</h3>
+            <p class="rain-peak-note" id="rain-peak-note">—</p>
+          </div>
+          <div class="rain-panel-side">
+            <p class="rain-total"><strong id="rain-total-mm">—</strong><span>mm · 全天累计</span></p>
+            <button class="rain-close" id="rain-close" type="button">收起</button>
+          </div>
+        </div>
+        <div class="rain-stage" data-band="none">
+          <canvas id="rain-canvas" role="img" aria-label="逐小时降雨强度示意动画"></canvas>
+          <div class="rain-stage-hud">
+            <div class="rain-stage-clock">
+              <span>当地时间 MYT</span>
+              <strong id="rain-hour-label">00:00</strong>
+            </div>
+            <div class="rain-stage-reading">
+              <p><strong id="rain-mmh">0.0</strong><span>mm/h</span></p>
+              <em id="rain-band" data-band="none">无雨</em>
+            </div>
+          </div>
+          <p class="rain-stage-empty" id="rain-stage-empty" hidden>这个模型的逐小时雨量不完整，暂时无法生成按小时变化的动画。</p>
+        </div>
+        <div class="rain-hourly" id="rain-hourly" aria-hidden="true"></div>
+        <div class="rain-controls">
+          <button class="rain-toggle" id="rain-toggle" type="button" aria-label="暂停降雨动画">⏸ 暂停</button>
+          <div class="rain-slider-wrap">
+            <input id="rain-hour-slider" type="range" min="0" max="23" step="1" value="0" aria-label="选择当天的小时，查看对应雨强">
+            <div class="rain-slider-scale" aria-hidden="true"><span>00</span><span>06</span><span>12</span><span>18</span><span>23</span></div>
+          </div>
+        </div>
+        <p class="rain-caption" id="rain-caption">${escapeHtml(RAIN_CAPTION_BASE)}</p>
+      </section>
       <p class="location-credit">地点搜索：OpenStreetMap Nominatim（有匹配时优先），无结果时回退 Open-Meteo 地名库；坐标也可来自经纬度输入、Google Maps 链接解析或 Leaflet + OpenStreetMap 地图选点（Google 链接仅在浏览器本地提取坐标，不调用 Google API）。预报：Open-Meteo best_match（主判据）、Google DeepMind WeatherNext 3 集合均值（经 Open-Meteo Ensemble API）与 ECMWF IFS 025。逐日卡片中的“雨峰 / 零星 HH:00”是该模型以马来西亚当地时间计、当天逐小时雨量最大的时段（并列取较早小时；小时数据不足时显示“时段 —”）。数据为模型或格点估算，不是当地雨量计实测。生成于 ${escapeHtml(formatMYT(report.fetchedAt))} MYT。</p>
     </div>`;
   result.hidden = false;
   bindDaysScrollControls();
   bindModelSwitchControls();
+  bindRainExperienceControls();
+  bindDailyCardButtons(result);
 }
 
 async function loadLocationOutlook(place, request) {
