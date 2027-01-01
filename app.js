@@ -18,6 +18,7 @@ import {
   searchMalaysiaPlaces,
 } from "./location.mjs";
 import { createRainScene } from "./rain-animation.mjs";
+import { setupFieldPlots } from "./field-ui.mjs";
 
 const state = {
   deferredInstallPrompt: null,
@@ -1289,6 +1290,7 @@ function registerServiceWorker() {
 function start() {
   setupActions();
   setupLocationLookup();
+  setupFieldPlots();
   updateConnection(navigator.onLine);
   registerServiceWorker();
 }

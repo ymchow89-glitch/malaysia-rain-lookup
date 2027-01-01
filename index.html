@@ -31,6 +31,7 @@
   <link rel="stylesheet" href="./vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./theme-island.css">
+  <link rel="stylesheet" href="./fields.css">
 </head>
 <body>
   <a class="skip-link" href="#main">跳到主要内容</a>
@@ -103,6 +104,68 @@
             <span class="location-empty-pin" aria-hidden="true">●</span>
             <p><strong>可以查全马各地。</strong> 例如“新山”“怡保”“Kuala Lumpur”“Kampung Baru Tras”，也可以点击上方地图，或粘贴坐标 / Google Maps 完整链接取得更精确的位置。查询时需要联网；离线时可以打开页面，但需要恢复网络后才能获取最新预报。</p>
           </div>
+        </div>
+      </section>
+
+      <section class="section fields-section" id="fields-section" aria-labelledby="fields-title">
+        <div class="fields-heading">
+          <div>
+            <span class="fields-eyebrow">MY FIELDS · 农田边界</span>
+            <h2 id="fields-title">我的地块</h2>
+            <p class="fields-lead">在地图上勾出地块边界，面积自动计算。每块地都可以命名并分别保存，方便管理多块果园、稻田或菜地。</p>
+          </div>
+          <span class="fields-total" id="fields-count" aria-live="polite">已保存 0 块</span>
+        </div>
+        <div class="panel fields-panel" id="fields-panel">
+          <div class="fields-toolbar">
+            <div class="fields-toolbar-copy">
+              <span class="fields-step" id="fields-step">第 1 步 · 绘制边界</span>
+              <p id="fields-toolbar-hint">点「绘制新地块」，再在地图上依次点出地块的拐角（至少 3 个点）。双击最后一个点，或点「完成边界」即可结束。</p>
+            </div>
+            <div class="fields-toolbar-actions" id="fields-idle-actions">
+              <button class="fields-btn fields-btn-primary" id="fields-draw-start" type="button"><span aria-hidden="true">＋</span> 绘制新地块</button>
+            </div>
+            <div class="fields-toolbar-actions" id="fields-draw-actions" hidden>
+              <button class="fields-btn fields-btn-primary" id="fields-finish" type="button"><span aria-hidden="true">✓</span> 完成边界</button>
+              <button class="fields-btn fields-btn-primary" id="fields-resume" type="button" hidden>继续加点</button>
+              <button class="fields-btn fields-btn-secondary" id="fields-undo" type="button">撤销上一点</button>
+              <button class="fields-btn fields-btn-quiet" id="fields-cancel" type="button">取消绘制</button>
+            </div>
+          </div>
+          <div class="fields-map-wrap" id="fields-map-wrap" data-phase="idle">
+            <div class="fields-map" id="fields-map" role="application" aria-label="农田地块边界地图：绘制时点击地图添加边界拐角" aria-describedby="fields-toolbar-hint"></div>
+            <div class="fields-mode-chip" id="fields-mode-chip" hidden aria-hidden="true"><span class="fields-mode-dot"></span><span id="fields-mode-chip-text">绘制边界中</span></div>
+            <p class="fields-map-fallback" id="fields-map-fallback" hidden>地图组件暂时无法加载，因此现在不能绘制地块。请检查网络或刷新页面后再试。</p>
+          </div>
+          <div class="fields-below">
+            <div class="fields-workbench">
+              <div class="fields-draft-summary">
+                <span class="fields-draft-symbol" aria-hidden="true"></span>
+                <div class="fields-draft-copy">
+                  <strong id="fields-draft-title">尚未开始绘制</strong>
+                  <span id="fields-draft-area">画满 3 个点后自动计算面积</span>
+                </div>
+              </div>
+              <form class="fields-save-form" id="fields-form" novalidate>
+                <label for="fields-name">地块名称</label>
+                <div class="fields-name-row">
+                  <input id="fields-name" name="field-name" type="text" maxlength="60" autocomplete="off" placeholder="例如：都赖果园 A 区" disabled>
+                  <button class="fields-btn fields-btn-save" id="fields-save" type="submit" disabled>保存地块</button>
+                </div>
+                <p class="fields-name-hint" id="fields-name-hint">完成边界后，给这块地起个名字再保存。</p>
+              </form>
+              <div class="fields-status" id="fields-status" role="status" aria-live="polite" hidden></div>
+            </div>
+            <div class="fields-saved">
+              <div class="fields-saved-head">
+                <h3>已保存的地块</h3>
+                <span>点地块可在地图上定位</span>
+              </div>
+              <ul class="fields-list" id="fields-list" aria-label="已保存的地块"></ul>
+              <p class="fields-empty" id="fields-empty">还没有地块。点上方「绘制新地块」，在地图上圈出第一块地。</p>
+            </div>
+          </div>
+          <p class="fields-local-note"><span aria-hidden="true">●</span> 地块边界和名称只保存在这台设备的浏览器中，不会上传、不会跨设备同步；清除浏览器站点数据会一并删除。</p>
         </div>
       </section>
     </main>
