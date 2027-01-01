@@ -39,9 +39,13 @@ const NOMINATIM_REVERSE_URL = "https://nominatim.openstreetmap.org/reverse";
 const GEOCODING_FALLBACK_URL = "https://geocoding-api.open-meteo.com/v1/search";
 const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
 const ENSEMBLE_URL = "https://ensemble-api.open-meteo.com/v1/ensemble";
+const OPENWEATHER_ONECALL_URL = "https://api.openweathermap.org/data/3.0/onecall";
+const OPENWEATHER_FORECAST_URL = "https://api.openweathermap.org/data/2.5/forecast";
 const DAY_MS = 86_400_000;
+const MALAYSIA_UTC_OFFSET_SECONDS = 8 * 3600;
 const COMPARISON_FORECAST_KEYS = Object.freeze(["ecmwf_ifs025"]);
 const MINIMUM_PARTIAL_COMPARISON_DAYS = 7;
+const MINIMUM_OPENWEATHER_PARTIAL_DAYS = 3;
 
 export const COMPARISON_MODELS = Object.freeze([
   Object.freeze({
@@ -69,6 +73,15 @@ export const COMPARISON_MODELS = Object.freeze([
     shortLabel: "ECMWF IFS",
     badge: "欧洲中心",
     subtitle: "物理数值预报模型",
+    isPrimary: false,
+    hasPop: true,
+  }),
+  Object.freeze({
+    key: "openweather",
+    label: "OpenWeather",
+    shortLabel: "OpenWeather",
+    badge: "第三方",
+    subtitle: "第三方数值预报 · 需在本机设置 API key",
     isPrimary: false,
     hasPop: true,
   }),
@@ -578,6 +591,125 @@ export function buildComparisonForecastUrl(place) {
   return url.toString();
 }
 
+export function normalizeOpenWeatherApiKey(value) {
+  const key = String(value ?? "").trim();
+  if (!key) throw new Error("请填写 OpenWeather API key。");
+  if (key.length < 16 || key.length > 128 || !/^[A-Za-z0-9_-]+$/.test(key)) {
+    throw new Error("OpenWeather API key 格式不正确，请检查后重试。");
+  }
+  return key;
+}
+
+export function buildOpenWeatherOneCallUrl(place, apiKey) {
+  const { latitude, longitude } = placeCoordinates(place);
+  const url = new URL(OPENWEATHER_ONECALL_URL);
+  url.search = new URLSearchParams({
+    lat: String(latitude),
+    lon: String(longitude),
+    exclude: "minutely,hourly,alerts",
+    units: "metric",
+    appid: normalizeOpenWeatherApiKey(apiKey),
+  }).toString();
+  return url.toString();
+}
+
+export function buildOpenWeatherForecast5Url(place, apiKey) {
+  const { latitude, longitude } = placeCoordinates(place);
+  const url = new URL(OPENWEATHER_FORECAST_URL);
+  url.search = new URLSearchParams({
+    lat: String(latitude),
+    lon: String(longitude),
+    units: "metric",
+    appid: normalizeOpenWeatherApiKey(apiKey),
+  }).toString();
+  return url.toString();
+}
+
+function malaysiaDateFromEpoch(value) {
+  const epoch = toFiniteNumber(value);
+  if (epoch === null) return null;
+  try {
+    const date = new Date((epoch + MALAYSIA_UTC_OFFSET_SECONDS) * 1000);
+    if (Number.isNaN(date.getTime())) return null;
+    return date.toISOString().slice(0, 10);
+  } catch {
+    return null;
+  }
+}
+
+function popPercent(value) {
+  const probability = toFiniteNumber(value);
+  return probability === null ? null : probability * 100;
+}
+
+function oneCallRainMm(value) {
+  if (typeof value === "number") return toFiniteNumber(value) ?? 0;
+  if (value && typeof value === "object") {
+    let total = 0;
+    let found = false;
+    for (const part of Object.values(value)) {
+      const mm = toFiniteNumber(part);
+      if (mm !== null) {
+        total += mm;
+        found = true;
+      }
+    }
+    return found ? total : 0;
+  }
+  return 0;
+}
+
+// Canonical daily series (rainfall mm + max daily rain probability %), aligned
+// to local Malaysia calendar dates. A missing `rain` field means no rain.
+export function parseOpenWeatherOneCall(payload) {
+  if (!Array.isArray(payload?.daily) || payload.daily.length === 0) return null;
+  const byDate = new Map();
+  for (const item of payload.daily) {
+    const date = malaysiaDateFromEpoch(item?.dt);
+    if (!date) continue;
+    byDate.set(date, {
+      mm: oneCallRainMm(item.rain),
+      pop: popPercent(item.pop),
+    });
+  }
+  if (!byDate.size) return null;
+  const dates = [...byDate.keys()].sort();
+  return {
+    daily: {
+      time: dates,
+      precipitation_sum: dates.map((date) => roundTo(byDate.get(date).mm, 2)),
+      precipitation_probability_max: dates.map((date) => byDate.get(date).pop),
+    },
+  };
+}
+
+export function parseOpenWeatherForecast5(payload) {
+  if (!Array.isArray(payload?.list) || payload.list.length === 0) return null;
+  const byDate = new Map();
+  for (const item of payload.list) {
+    const date = malaysiaDateFromEpoch(item?.dt);
+    if (!date) continue;
+    const rain = item?.rain;
+    const mm = typeof rain === "number"
+      ? (toFiniteNumber(rain) ?? 0)
+      : (toFiniteNumber(rain?.["3h"]) ?? 0);
+    const pop = popPercent(item?.pop);
+    const bucket = byDate.get(date) ?? { mm: 0, pop: null };
+    bucket.mm += mm;
+    if (pop !== null) bucket.pop = bucket.pop === null ? pop : Math.max(bucket.pop, pop);
+    byDate.set(date, bucket);
+  }
+  if (!byDate.size) return null;
+  const dates = [...byDate.keys()].sort();
+  return {
+    daily: {
+      time: dates,
+      precipitation_sum: dates.map((date) => roundTo(byDate.get(date).mm, 2)),
+      precipitation_probability_max: dates.map((date) => byDate.get(date).pop),
+    },
+  };
+}
+
 export function weatherCodeZh(code) {
   const value = toFiniteNumber(code);
   if (value === null) return "—";
@@ -881,7 +1013,11 @@ async function requestJson(url, { fetchImpl = globalThis.fetch, signal, label, h
     if (isAbortError(error)) throw error;
     throw new Error(`${label}网络请求失败，请检查网络连接。`);
   }
-  if (!response.ok) throw new Error(`${label}请求失败（HTTP ${response.status}）。`);
+  if (!response.ok) {
+    const error = new Error(`${label}请求失败（HTTP ${response.status}）。`);
+    error.status = response.status;
+    throw error;
+  }
   try {
     return await response.json();
   } catch {
@@ -1090,6 +1226,8 @@ export function buildModelComparison({
   weatherNext3Error = "",
   comparisonPayload = null,
   comparisonError = "",
+  openWeatherPayload = null,
+  openWeatherError = "",
 }) {
   const windowDays = targetDates.length;
   const models = [];
@@ -1143,6 +1281,40 @@ export function buildModelComparison({
     } else {
       models.push(unavailableModelEntry(meta, comparisonError || `${meta.shortLabel} 暂时不可用`, windowDays));
     }
+  }
+
+  const openWeatherMeta = COMPARISON_MODELS.find((item) => item.key === "openweather");
+  if (openWeatherPayload?.daily) {
+    const openWeatherDays = alignDailySeriesPrefix(
+      targetDates,
+      openWeatherPayload.daily.time,
+      openWeatherPayload.daily.precipitation_sum,
+      openWeatherPayload.daily.precipitation_probability_max ?? null,
+    );
+    const minimumPartialDays = Math.min(MINIMUM_OPENWEATHER_PARTIAL_DAYS, windowDays);
+    if (openWeatherDays && openWeatherDays.length === windowDays) {
+      models.push(summarizeModelEvaluation(openWeatherMeta, openWeatherDays, { windowDays }));
+    } else if (openWeatherDays && openWeatherDays.length >= minimumPartialDays) {
+      models.push(partialModelEntry(openWeatherMeta, openWeatherDays, targetDates));
+    } else if (openWeatherDays) {
+      models.push(unavailableModelEntry(
+        openWeatherMeta,
+        `仅覆盖 ${openWeatherDays.length}/${windowDays} 天，少于 ${minimumPartialDays} 天的最低对比要求`,
+        windowDays,
+      ));
+    } else {
+      models.push(unavailableModelEntry(
+        openWeatherMeta,
+        `返回日期不完整，未能对齐 ${windowDays} 天窗口`,
+        windowDays,
+      ));
+    }
+  } else {
+    models.push(unavailableModelEntry(
+      openWeatherMeta,
+      openWeatherError || `未配置 OpenWeather API key，可在上方“OpenWeather 模型（可选）”中填写后重新查询。`,
+      windowDays,
+    ));
   }
 
   const available = models.filter((model) => model.available && typeof model.total_mm === "number");
@@ -1210,16 +1382,74 @@ export function buildModelComparison({
   };
 }
 
-export async function fetchLocationOutlook(place, { fetchImpl = globalThis.fetch, signal } = {}) {
+async function fetchOpenWeatherForecast(place, apiKey, { fetchImpl, signal }) {
+  try {
+    const payload = await requestJson(buildOpenWeatherOneCallUrl(place, apiKey), {
+      fetchImpl,
+      signal,
+      label: "OpenWeather",
+    });
+    const canonical = parseOpenWeatherOneCall(payload);
+    if (canonical) return canonical;
+  } catch (error) {
+    if (isAbortError(error)) throw error;
+  }
+  let payload;
+  try {
+    payload = await requestJson(buildOpenWeatherForecast5Url(place, apiKey), {
+      fetchImpl,
+      signal,
+      label: "OpenWeather",
+    });
+  } catch (error) {
+    if (isAbortError(error)) throw error;
+    throw error;
+  }
+  const canonical = parseOpenWeatherForecast5(payload);
+  if (canonical) return canonical;
+  const invalid = new Error("OpenWeather 返回的数据格式异常。");
+  invalid.code = "INVALID_DATA";
+  throw invalid;
+}
+
+function openWeatherErrorMessage(error) {
+  const status = error?.status;
+  if (status === 400 || status === 401 || status === 403) {
+    return "OpenWeather API key 无效或未开通所需接口，请检查 API key。";
+  }
+  if (status === 429) return "OpenWeather 请求次数超限，请稍后再试。";
+  if (error?.code === "INVALID_DATA") return error.message;
+  if (/网络请求失败/.test(error?.message || "")) return "OpenWeather 暂时无法连接，请检查网络。";
+  return "OpenWeather 暂时不可用，请稍后再试。";
+}
+
+export async function fetchLocationOutlook(
+  place,
+  { fetchImpl = globalThis.fetch, signal, openWeatherKey = "" } = {},
+) {
   if (!place || !String(place.name ?? "").trim()) throw new Error("地点信息不完整。");
-  const [forecastResult, wn3Result, comparisonResult] = await Promise.allSettled([
+  let normalizedOpenWeatherKey = "";
+  let openWeatherKeyError = "";
+  if (String(openWeatherKey ?? "").trim()) {
+    try {
+      normalizedOpenWeatherKey = normalizeOpenWeatherApiKey(openWeatherKey);
+    } catch (error) {
+      openWeatherKeyError = error.message;
+    }
+  }
+  const openWeatherRequest = normalizedOpenWeatherKey
+    ? fetchOpenWeatherForecast(place, normalizedOpenWeatherKey, { fetchImpl, signal })
+    : Promise.resolve(null);
+  const [forecastResult, wn3Result, comparisonResult, openWeatherResult] = await Promise.allSettled([
     requestJson(buildForecastUrl(place), { fetchImpl, signal, label: "天气预报" }),
     requestJson(buildWeatherNext3Url(place), { fetchImpl, signal, label: "WeatherNext 3 集合均值" }),
     requestJson(buildComparisonForecastUrl(place), { fetchImpl, signal, label: "多模型对比预报" }),
+    openWeatherRequest,
   ]);
   if (forecastResult.status === "rejected") throw forecastResult.reason;
   if (wn3Result.status === "rejected" && isAbortError(wn3Result.reason)) throw wn3Result.reason;
   if (comparisonResult.status === "rejected" && isAbortError(comparisonResult.reason)) throw comparisonResult.reason;
+  if (openWeatherResult.status === "rejected" && isAbortError(openWeatherResult.reason)) throw openWeatherResult.reason;
 
   let forecast;
   try {
@@ -1241,6 +1471,9 @@ export async function fetchLocationOutlook(place, { fetchImpl = globalThis.fetch
     weatherNext3Error: wn3Result.status === "rejected" ? (wn3Result.reason?.message || "请求失败") : "",
     comparisonPayload: comparisonResult.status === "fulfilled" ? comparisonResult.value : null,
     comparisonError: comparisonResult.status === "rejected" ? (comparisonResult.reason?.message || "请求失败") : "",
+    openWeatherPayload: openWeatherResult.status === "fulfilled" ? openWeatherResult.value : null,
+    openWeatherError: openWeatherKeyError
+      || (openWeatherResult.status === "rejected" ? openWeatherErrorMessage(openWeatherResult.reason) : ""),
   });
 
   return {

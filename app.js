@@ -12,6 +12,7 @@ import {
   coordinateCandidate,
   fetchLocationOutlook,
   formatCoordinatePair,
+  normalizeOpenWeatherApiKey,
   parseCoordinateTarget,
   rainIntensityBand,
   reverseGeocodeMalaysia,
@@ -41,6 +42,7 @@ const state = {
   rainHour: 0,
   rainPlaying: false,
   rainTimer: null,
+  openWeatherApiKey: "",
 };
 
 const $ = (id) => document.getElementById(id);
@@ -132,6 +134,89 @@ function clearLocationOutcome() {
 
 function locationErrorText(error, fallback) {
   return error instanceof Error && error.message ? error.message : fallback;
+}
+
+const OPENWEATHER_STORAGE_KEY = "malaysia-rain-openweather-key";
+
+function updateOpenWeatherSettings(message = "", tone = "") {
+  const connected = Boolean(state.openWeatherApiKey);
+  const badge = $("openweather-state");
+  badge.textContent = connected ? "已启用" : "未连接";
+  badge.dataset.state = connected ? "connected" : "disconnected";
+  $("openweather-remove").hidden = !connected;
+  $("openweather-key-input").placeholder = connected
+    ? "输入新的 API key 以替换"
+    : "粘贴 OpenWeather API key";
+  const status = $("openweather-status");
+  status.textContent = message;
+  status.dataset.tone = tone;
+}
+
+function loadOpenWeatherApiKey() {
+  let stored = "";
+  try {
+    stored = window.localStorage.getItem(OPENWEATHER_STORAGE_KEY) || "";
+  } catch {
+    stored = "";
+  }
+  try {
+    state.openWeatherApiKey = stored ? normalizeOpenWeatherApiKey(stored) : "";
+  } catch {
+    state.openWeatherApiKey = "";
+  }
+}
+
+function requeryAfterOpenWeatherChange() {
+  const place = state.lastReport?.place;
+  if (!place) return;
+  const request = startLocationRequest();
+  clearLocationOutcome();
+  $("location-empty").hidden = true;
+  void loadLocationOutlook(place, request);
+}
+
+function setupOpenWeatherSettings() {
+  loadOpenWeatherApiKey();
+  updateOpenWeatherSettings();
+  $("openweather-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    let key;
+    try {
+      key = normalizeOpenWeatherApiKey($("openweather-key-input").value);
+    } catch (error) {
+      updateOpenWeatherSettings(
+        locationErrorText(error, "OpenWeather API key 格式不正确，请检查后重试。"),
+        "error",
+      );
+      return;
+    }
+    let stored = true;
+    try {
+      window.localStorage.setItem(OPENWEATHER_STORAGE_KEY, key);
+    } catch {
+      stored = false;
+    }
+    state.openWeatherApiKey = key;
+    $("openweather-key-input").value = "";
+    updateOpenWeatherSettings(
+      stored
+        ? "已在本机保存 OpenWeather API key。下次查询会使用它。"
+        : "浏览器不允许保存本地设置；OpenWeather API key 仅在本次打开页面有效。",
+      stored ? "success" : "warning",
+    );
+    requeryAfterOpenWeatherChange();
+  });
+  $("openweather-remove").addEventListener("click", () => {
+    state.openWeatherApiKey = "";
+    $("openweather-key-input").value = "";
+    try {
+      window.localStorage.removeItem(OPENWEATHER_STORAGE_KEY);
+    } catch {
+      // The in-memory key is still cleared below.
+    }
+    updateOpenWeatherSettings("OpenWeather API key 已移除。", "success");
+    requeryAfterOpenWeatherChange();
+  });
 }
 
 const LOCATION_MAP_HINT = "放大后可点选更具体的位置；坐标保留 5 位小数（约 1 米精度）。";
@@ -1045,7 +1130,7 @@ function renderLocationReport(report) {
         </div>
         <p class="rain-caption" id="rain-caption">${escapeHtml(RAIN_CAPTION_BASE)}</p>
       </section>
-      <p class="location-credit">地点搜索：OpenStreetMap Nominatim（有匹配时优先），无结果时回退 Open-Meteo 地名库；坐标也可来自经纬度输入、Google Maps 链接解析或 Leaflet + OpenStreetMap 地图选点（Google 链接仅在浏览器本地提取坐标，不调用 Google API）。预报：Open-Meteo best_match（主判据）、Google DeepMind WeatherNext 3 集合均值（经 Open-Meteo Ensemble API）与 ECMWF IFS 025。逐日卡片中的“雨峰 / 零星 HH:00”是该模型以马来西亚当地时间计、当天逐小时雨量最大的时段（并列取较早小时；小时数据不足时显示“时段 —”）。数据为模型或格点估算，不是当地雨量计实测。生成于 ${escapeHtml(formatMYT(report.fetchedAt))} MYT。</p>
+      <p class="location-credit">地点搜索：OpenStreetMap Nominatim（有匹配时优先），无结果时回退 Open-Meteo 地名库；坐标也可来自经纬度输入、Google Maps 链接解析或 Leaflet + OpenStreetMap 地图选点（Google 链接仅在浏览器本地提取坐标，不调用 Google API）。预报：Open-Meteo best_match（主判据）、Google DeepMind WeatherNext 3 集合均值（经 Open-Meteo Ensemble API）与 ECMWF IFS 025；OpenWeather 为可选的第三方模型，仅在本地设置 API key 后参与对比。逐日卡片中的“雨峰 / 零星 HH:00”是该模型以马来西亚当地时间计、当天逐小时雨量最大的时段（并列取较早小时；小时数据不足时显示“时段 —”）。数据为模型或格点估算，不是当地雨量计实测。生成于 ${escapeHtml(formatMYT(report.fetchedAt))} MYT。</p>
     </div>`;
   result.hidden = false;
   bindDaysScrollControls();
@@ -1070,7 +1155,7 @@ async function loadLocationOutlook(place, request) {
       || (language !== "zh" && /[\u4e00-\u9fff]/.test(placeName))
     );
     const [report, reversed] = await Promise.all([
-      fetchLocationOutlook(place, { signal: request.signal }),
+      fetchLocationOutlook(place, { signal: request.signal, openWeatherKey: state.openWeatherApiKey }),
       needsReverse
         ? reverseGeocodeMalaysia(place.latitude, place.longitude, { signal: request.signal, language }).catch(() => null)
         : Promise.resolve(null),
@@ -1411,6 +1496,7 @@ function start() {
   applyLanguageChrome(initLanguage());
   setupLanguageSwitcher();
   setupActions();
+  setupOpenWeatherSettings();
   setupLocationLookup();
   setupFieldPlots({ onCheckField: checkFieldPlot });
   updateConnection(navigator.onLine);

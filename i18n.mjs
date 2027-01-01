@@ -134,6 +134,8 @@ const TEMPLATE_RULES = [
   [/^(.+?) · (\d+)\/(\d+) 项$/, (m, lang) => `${translateText(lang, m[1])} · ${m[2]}/${m[3]} ${choose(lang, "criteria", "kriteria")}`],
   [/^(.+?) · (\d+)\/(\d+) 天$/, (m, lang) => `${translateText(lang, m[1])} · ${m[2]}/${m[3]} ${choose(lang, "days", "hari")}`],
   [/^仅覆盖 (\d+)\/(\d+) 天（截至 (.+?)），不参与 (\d+) 天均值与共识$/, (m, lang) => choose(lang, `Covers only ${m[1]}/${m[2]} days (through ${translateText(lang, m[3])}), excluded from the ${m[4]}-day mean and consensus`, `Hanya merangkumi ${m[1]}/${m[2]} hari (hingga ${translateText(lang, m[3])}), dikecualikan daripada purata ${m[4]} hari dan konsensus`)],
+  [/^仅覆盖 (\d+)\/(\d+) 天，少于 (\d+) 天的最低对比要求$/, (m, lang) => choose(lang, `Covers only ${m[1]}/${m[2]} days, below the minimum of ${m[3]} days for comparison`, `Hanya merangkumi ${m[1]}/${m[2]} hari, kurang daripada minimum ${m[3]} hari untuk perbandingan`)],
+  [/^返回日期不完整，未能对齐 (\d+) 天窗口$/, (m, lang) => choose(lang, `Returned dates are incomplete and could not be aligned to the ${m[1]}-day window`, `Tarikh yang dikembalikan tidak lengkap dan tidak dapat dijajarkan dengan tetingkap ${m[1]} hari`)],
   [/^(.+?) 仅覆盖 (\d+)\/(\d+) 天，不参与 (\d+) 天差值$/, (m, lang) => choose(lang, `${m[1]} covers only ${m[2]}/${m[3]} days; excluded from the ${m[4]}-day comparison`, `${m[1]} hanya merangkumi ${m[2]}/${m[3]} hari; dikecualikan daripada perbandingan ${m[4]} hari`)],
   [/^(.+?) 暂时不可用$/, (m, lang) => choose(lang, `${m[1]} is temporarily unavailable`, `${m[1]} tidak tersedia buat sementara`)],
   [/^(.+?) 请求失败$/, (m, lang) => choose(lang, `${m[1]} request failed`, `Permintaan ${m[1]} gagal`)],
@@ -163,7 +165,7 @@ const TEMPLATE_RULES = [
   [/^(.+?) 网络请求失败（HTTP (\d+)）。$/, (m, lang) => choose(lang, `${m[1]} network request failed (HTTP ${m[2]}).`, `Permintaan rangkaian ${m[1]} gagal (HTTP ${m[2]}).`)],
   [/^(.+?) (请检查网络后再试一次。|请把图钉拖回马来西亚范围内。|请在地图的马来西亚范围内重新选点。)$/, (m, lang) => `${translateText(lang, m[1])} ${translateText(lang, m[2])}`],
   [/^(.+?)。 (.+?。)$/, (m, lang) => `${translateText(lang, m[1])}. ${translateText(lang, m[2])}`],
-  [/^地点搜索：(.+?)生成于 (.+?) MYT。$/, (m, lang) => choose(lang, `Place search: OpenStreetMap Nominatim · Open-Meteo; map: Leaflet · OpenStreetMap contributors; multi-model data: Open-Meteo & Google WeatherNext. Forecasts are model or grid estimates, not readings from a local rain gauge. Generated at ${m[2]} MYT.`, `Carian lokasi: OpenStreetMap Nominatim · Open-Meteo; peta: Leaflet · OpenStreetMap contributors; data berbilang model: Open-Meteo & Google WeatherNext. Ramalan ialah anggaran model atau grid, bukan bacaan tolok hujan tempatan. Dijana pada ${m[2]} MYT.`)],
+  [/^地点搜索：(.+?)生成于 (.+?) MYT。$/, (m, lang) => choose(lang, `Place search: OpenStreetMap Nominatim · Open-Meteo; map: Leaflet · OpenStreetMap contributors; multi-model data: Open-Meteo, Google WeatherNext and optional OpenWeather (only after you set a local API key). Forecasts are model or grid estimates, not readings from a local rain gauge. Generated at ${m[2]} MYT.`, `Carian lokasi: OpenStreetMap Nominatim · Open-Meteo; peta: Leaflet · OpenStreetMap contributors; data berbilang model: Open-Meteo, Google WeatherNext dan OpenWeather pilihan (hanya selepas anda menetapkan kunci API tempatan). Ramalan ialah anggaran model atau grid, bukan bacaan tolok hujan tempatan. Dijana pada ${m[2]} MYT.`)],
 ];
 
 const numberOrWord = "(?:\\d+(?:\\.\\d+)?|[零一二两三四五六七八九十百千万]+)";

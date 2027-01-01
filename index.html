@@ -88,6 +88,25 @@
             </div>
             <p class="location-help" id="location-help">仅在提交时搜索，不会随输入自动请求。支持中文、英文、马来文地名或十进制坐标；Google Maps 短链（maps.app.goo.gl）需先打开后复制完整网址。</p>
           </form>
+          <details class="openweather-settings" id="openweather-settings">
+            <summary>
+              <span class="openweather-summary-label">OpenWeather 模型（可选）</span>
+              <span class="openweather-state" id="openweather-state">未连接</span>
+            </summary>
+            <div class="openweather-body">
+              <p class="openweather-lead">填入你自己的 OpenWeather API key，可把 OpenWeather 加入多模型预报对比。key 只保存在当前浏览器，并只发送给 OpenWeather，不会上传到本站。</p>
+              <form class="openweather-form" id="openweather-form" novalidate>
+                <label for="openweather-key-input">OpenWeather API key</label>
+                <div class="openweather-row">
+                  <input id="openweather-key-input" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="128" placeholder="粘贴 OpenWeather API key" aria-describedby="openweather-help openweather-status">
+                  <button class="primary-button openweather-save" id="openweather-save" type="submit">保存并启用</button>
+                  <button class="secondary-button openweather-remove" id="openweather-remove" type="button" hidden>移除</button>
+                </div>
+              </form>
+              <p class="openweather-message" id="openweather-status" role="status" aria-live="polite"></p>
+              <p class="openweather-help" id="openweather-help">优先使用 One Call 3.0（8 天）；不可用时改用 5 天 / 3 小时预报。OpenWeather 数据不足 15 天时只作部分区间对比，不参与 15 天均值与共识；不影响主判据。</p>
+            </div>
+          </details>
           <div class="location-status" id="location-status" role="status" aria-live="polite" hidden></div>
           <div class="location-candidates" id="location-candidates" hidden></div>
           <div class="location-result" id="location-result" role="region" aria-label="地点少雨速查结果" hidden></div>
