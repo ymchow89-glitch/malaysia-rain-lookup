@@ -19,6 +19,7 @@ import {
 } from "./location.mjs";
 import { createRainScene } from "./rain-animation.mjs";
 import { setupFieldPlots } from "./field-ui.mjs";
+import { fieldQueryPoint, formatAreaMu } from "./fields.mjs";
 
 const state = {
   deferredInstallPrompt: null,
@@ -1114,6 +1115,28 @@ async function loadLocationOutlook(place, request) {
   }
 }
 
+function checkFieldPlot(field) {
+  const point = fieldQueryPoint(field?.points);
+  if (!point) {
+    setLocationStatus("这块地的边界数据无法用于检查，请重新绘制并保存。", "error");
+    revealLocationElement($("location-status"));
+    return;
+  }
+  const target = coordinateCandidate(point.lat, point.lng, {
+    name: field.name,
+    detail: `我的地块 · ${formatAreaMu(field.areaSqm)} · 地块边界内代表点`,
+    kind: "field-plot",
+  });
+  const request = startLocationRequest();
+  clearLocationOutcome();
+  $("location-input").value = formatCoordinatePair(target.latitude, target.longitude);
+  $("location-empty").hidden = true;
+  clearLocationMapSelection({ restoreView: false });
+  setLocationMapPoint(target, { center: true });
+  setLocationStatus(`正在检查你的地块「${field.name}」未来 15 天的少雨信号…`, "info");
+  void loadLocationOutlook(target, request);
+}
+
 async function handleLocationSubmit(event) {
   event.preventDefault();
   const query = $("location-input").value;
@@ -1290,7 +1313,7 @@ function registerServiceWorker() {
 function start() {
   setupActions();
   setupLocationLookup();
-  setupFieldPlots();
+  setupFieldPlots({ onCheckField: checkFieldPlot });
   updateConnection(navigator.onLine);
   registerServiceWorker();
 }

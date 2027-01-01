@@ -78,6 +78,7 @@
                 <input id="location-input" name="location" type="search" placeholder="例如：新山、5.41410, 103.58590 或 Google Maps 链接" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" maxlength="2048" aria-describedby="location-help location-status">
               </div>
               <button class="primary-button location-submit" id="location-submit" type="submit"><span id="location-submit-label">查询</span></button>
+              <button class="secondary-button location-draw-button" id="location-draw-field" type="button" aria-haspopup="dialog" aria-controls="fields-dialog" title="管理或在地图上绘制地块边界">绘制新地块</button>
               <button class="secondary-button location-reset" id="location-reset" type="button" hidden>清除</button>
             </div>
             <p class="location-help" id="location-help">仅在提交时搜索，不会随输入自动请求。支持中文、英文、马来文地名或十进制坐标；Google Maps 短链（maps.app.goo.gl）需先打开后复制完整网址。</p>
@@ -107,16 +108,19 @@
         </div>
       </section>
 
-      <section class="section fields-section" id="fields-section" aria-labelledby="fields-title">
-        <div class="fields-heading">
-          <div>
-            <span class="fields-eyebrow">MY FIELDS · 农田边界</span>
-            <h2 id="fields-title">我的地块</h2>
-            <p class="fields-lead">在地图上勾出地块边界，面积自动计算。每块地都可以命名并分别保存，方便管理多块果园、稻田或菜地。</p>
-          </div>
-          <span class="fields-total" id="fields-count" aria-live="polite">已保存 0 块</span>
-        </div>
-        <div class="panel fields-panel" id="fields-panel">
+      <dialog class="fields-dialog" id="fields-dialog" aria-labelledby="fields-title">
+        <button class="fields-dialog-close" id="fields-dialog-close" type="button" aria-label="关闭我的地块">×</button>
+        <div class="fields-dialog-shell">
+          <section class="section fields-section" id="fields-section" aria-labelledby="fields-title">
+            <div class="fields-heading">
+              <div>
+                <span class="fields-eyebrow">MY FIELDS · 农田边界</span>
+                <h2 id="fields-title">我的地块</h2>
+                <p class="fields-lead">在地图上点出地块的拐角，面积会自动换算成亩和平方米。保存后点一下地块，就能按地块内的代表位置检查未来 15 天的少雨信号。</p>
+              </div>
+              <span class="fields-total" id="fields-count" aria-live="polite">已保存 0 块</span>
+            </div>
+            <div class="panel fields-panel" id="fields-panel">
           <div class="fields-toolbar">
             <div class="fields-toolbar-copy">
               <span class="fields-step" id="fields-step">第 1 步 · 绘制边界</span>
@@ -159,15 +163,17 @@
             <div class="fields-saved">
               <div class="fields-saved-head">
                 <h3>已保存的地块</h3>
-                <span>点地块可在地图上定位</span>
+              <span>点地块即可查看少雨检查</span>
               </div>
               <ul class="fields-list" id="fields-list" aria-label="已保存的地块"></ul>
               <p class="fields-empty" id="fields-empty">还没有地块。点上方「绘制新地块」，在地图上圈出第一块地。</p>
             </div>
           </div>
-          <p class="fields-local-note"><span aria-hidden="true">●</span> 地块边界和名称只保存在这台设备的浏览器中，不会上传、不会跨设备同步；清除浏览器站点数据会一并删除。</p>
+              <p class="fields-local-note"><span aria-hidden="true">●</span> 地块边界和名称只保存在这台设备的浏览器中，不会上传、不会跨设备同步；清除浏览器站点数据会一并删除。面积按地图坐标估算，适合日常管理，不作为地契或测绘依据。</p>
+            </div>
+          </section>
         </div>
-      </section>
+      </dialog>
     </main>
 
     <footer class="site-footer">

@@ -138,18 +138,86 @@ export function createFieldRecord({ name, points, id, now } = {}) {
   };
 }
 
-export function formatAreaHectares(areaSqm) {
+export function formatAreaMu(areaSqm) {
   const area = Number(areaSqm);
   if (!Number.isFinite(area) || area <= 0) return "—";
-  const hectares = area / 10000;
-  const digits = hectares >= 1 ? 2 : hectares >= 0.1 ? 3 : 4;
-  return `${hectares.toFixed(digits)} 公顷`;
+  // 1 亩 = 666 2/3 m², so one hectare (10,000 m²) is 15 亩.
+  const mu = area / (2000 / 3);
+  const digits = mu >= 1 ? 2 : mu >= 0.1 ? 3 : 4;
+  return `${mu.toFixed(digits)} 亩`;
 }
 
 export function formatAreaSquareMeters(areaSqm) {
   const area = Number(areaSqm);
   if (!Number.isFinite(area) || area <= 0) return "";
   return `${Math.round(area).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",")} m²`;
+}
+
+function projectedPointInsidePolygon(x, y, polygon) {
+  let inside = false;
+  for (let index = 0, previous = polygon.length - 1; index < polygon.length; previous = index, index += 1) {
+    const a = polygon[previous];
+    const b = polygon[index];
+    const cross = (x - a.x) * (b.y - a.y) - (y - a.y) * (b.x - a.x);
+    if (Math.abs(cross) < 1e-12 && x >= Math.min(a.x, b.x) - 1e-12 && x <= Math.max(a.x, b.x) + 1e-12
+      && y >= Math.min(a.y, b.y) - 1e-12 && y <= Math.max(a.y, b.y) + 1e-12) return true;
+    if ((a.y > y) !== (b.y > y)) {
+      const crossingX = ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x;
+      if (x < crossingX) inside = !inside;
+    }
+  }
+  return inside;
+}
+
+/**
+ * Pick a representative point for weather lookups. It uses the area-weighted
+ * centroid, or a point inside the boundary when that centroid falls outside a
+ * concave plot. Coordinates are returned in the same shape as boundary points.
+ */
+export function fieldQueryPoint(points) {
+  if (!Array.isArray(points) || points.length < FIELD_LIMITS.minPoints) return null;
+  const normalized = normalizeFieldPoints(points);
+  if (normalized.length !== points.length || fieldBoundaryError(normalized)) return null;
+  const meanLatitude = normalized.reduce((sum, point) => sum + point.lat, 0) / normalized.length;
+  const cosLatitude = Math.cos(toRadians(meanLatitude));
+  const projected = normalized.map((point) => ({ x: point.lng * cosLatitude, y: point.lat }));
+  let twiceArea = 0;
+  let weightedX = 0;
+  let weightedY = 0;
+  for (let index = 0; index < projected.length; index += 1) {
+    const a = projected[index];
+    const b = projected[(index + 1) % projected.length];
+    const cross = a.x * b.y - b.x * a.y;
+    twiceArea += cross;
+    weightedX += (a.x + b.x) * cross;
+    weightedY += (a.y + b.y) * cross;
+  }
+  const candidates = [];
+  if (Math.abs(twiceArea) > 1e-18) {
+    candidates.push({ x: weightedX / (3 * twiceArea), y: weightedY / (3 * twiceArea) });
+  }
+  if (!candidates.length || !projectedPointInsidePolygon(candidates[0].x, candidates[0].y, projected)) {
+    // For concave plots the centroid can lie outside the boundary. Try the
+    // centroids of triangles formed by consecutive vertices until one is inside.
+    for (let index = 0; index < projected.length; index += 1) {
+      const previous = projected[(index + projected.length - 1) % projected.length];
+      const current = projected[index];
+      const next = projected[(index + 1) % projected.length];
+      candidates.push({
+        x: (previous.x + current.x + next.x) / 3,
+        y: (previous.y + current.y + next.y) / 3,
+      });
+    }
+    candidates.push({
+      x: projected.reduce((sum, point) => sum + point.x, 0) / projected.length,
+      y: projected.reduce((sum, point) => sum + point.y, 0) / projected.length,
+    });
+  }
+  for (const candidate of candidates) {
+    if (!projectedPointInsidePolygon(candidate.x, candidate.y, projected)) continue;
+    return { lat: roundCoordinate(candidate.y), lng: roundCoordinate(candidate.x / cosLatitude) };
+  }
+  return null;
 }
 
 export function parseStoredFields(rawText) {

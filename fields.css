@@ -1,5 +1,109 @@
 /* My field plots — boundary drawing surface loaded after the island theme. */
 
+/* Entry point beside the location search buttons; the drawing UI lives in a dialog. */
+html[data-theme="island"] .location-draw-button {
+  flex: 0 0 auto;
+  min-height: 56px;
+  padding: 12px 20px;
+  color: #0b6476;
+  border: 1px solid #b8e2e8;
+  border-radius: 999px;
+  background: #f4fcfd;
+  box-shadow: none;
+  font-size: 0.84rem;
+  font-weight: 750;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+html[data-theme="island"] .location-draw-button:hover {
+  color: #0a5667;
+  border-color: #7bcbd7;
+  background: #e8f8fa;
+  transform: none;
+}
+
+html[data-theme="island"] .location-draw-button:focus-visible {
+  outline: 3px solid #f1b24f;
+  outline-offset: 2px;
+}
+
+html[data-theme="island"] body.fields-modal-open {
+  overflow: hidden;
+}
+
+html[data-theme="island"] .fields-dialog {
+  width: min(1060px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  color: #0c3c49;
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  border-radius: 32px;
+  background: linear-gradient(160deg, #ffffff 0%, #f5fcfd 48%, #eaf7f8 100%);
+  box-shadow:
+    0 42px 100px -30px rgba(3, 49, 63, 0.62),
+    0 0 0 1px rgba(12, 104, 123, 0.12);
+  overflow: hidden;
+}
+
+html[data-theme="island"] .fields-dialog::backdrop {
+  background: rgba(4, 35, 44, 0.58);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+}
+
+html[data-theme="island"] .fields-dialog-shell {
+  max-height: calc(100dvh - 34px);
+  padding: 26px 28px 24px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+html[data-theme="island"] .fields-dialog-shell .fields-section {
+  margin: 0;
+  scroll-margin-top: 0;
+}
+
+html[data-theme="island"] .fields-dialog-close {
+  position: absolute;
+  z-index: 1200;
+  top: 17px;
+  right: 17px;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0 0 2px;
+  color: #175a6a;
+  border: 1px solid #c4e5ea;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 5px 14px -10px rgba(7, 73, 91, 0.55);
+  font: inherit;
+  font-size: 1.4rem;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+}
+
+html[data-theme="island"] .fields-dialog-close:hover {
+  color: #0a3e4c;
+  border-color: #8ed3dd;
+  background: #eaf9fb;
+}
+
+html[data-theme="island"] .fields-dialog-close:focus-visible {
+  outline: 3px solid #f1b250;
+  outline-offset: 2px;
+}
+
+html[data-theme="island"] .fields-dialog .fields-heading {
+  padding-right: 48px;
+}
+
 html[data-theme="island"] .fields-section {
   margin: 30px 0 0;
   scroll-margin-top: 86px;
@@ -735,6 +839,40 @@ html[data-theme="island"] .fields-local-note > span {
 }
 
 @media (max-width: 700px) {
+  html[data-theme="island"] .location-draw-button {
+    flex: 1 1 0;
+    min-height: 51px;
+    padding: 10px 14px;
+  }
+
+  html[data-theme="island"] .fields-dialog {
+    width: calc(100vw - 16px);
+    max-height: calc(100dvh - 16px);
+    border-radius: 26px;
+  }
+
+  html[data-theme="island"] .fields-dialog-shell {
+    max-height: calc(100dvh - 18px);
+    padding: 20px 10px 14px;
+  }
+
+  html[data-theme="island"] .fields-dialog-close {
+    top: 11px;
+    right: 11px;
+    width: 36px;
+    height: 36px;
+    font-size: 1.25rem;
+  }
+
+  html[data-theme="island"] .fields-dialog .fields-heading {
+    padding-right: 38px;
+  }
+
+  html[data-theme="island"] .fields-dialog .fields-panel {
+    padding: 16px 11px 14px;
+    border-radius: 22px;
+  }
+
   html[data-theme="island"] .fields-section {
     margin-top: 24px;
   }

@@ -3,7 +3,7 @@ import {
   FIELD_LIMITS,
   createFieldRecord,
   fieldBoundaryError,
-  formatAreaHectares,
+  formatAreaMu,
   formatAreaSquareMeters,
   loadStoredFields,
   normalizeFieldPoints,
@@ -27,6 +27,7 @@ const state = {
   savedLayer: null,
   draftLayer: null,
   els: null,
+  onCheckField: null,
 };
 
 function byId(id) {
@@ -151,13 +152,13 @@ function syncFieldControls() {
     els.draftArea.textContent = `还需 ${FIELD_LIMITS.minPoints - count} 个点才能围成地块`;
   } else {
     els.draftTitle.textContent = `${ready ? "边界已完成" : "正在绘制"} · ${count} 个边界点`;
-    els.draftArea.textContent = `${formatAreaHectares(areaSqm)} · ${formatAreaSquareMeters(areaSqm)}`;
+    els.draftArea.textContent = `${formatAreaMu(areaSqm)} · ${formatAreaSquareMeters(areaSqm)}`;
   }
 
   els.name.disabled = !ready;
   els.save.disabled = !ready;
   els.nameHint.textContent = ready
-    ? "面积按地图上的边界自动估算；确认名称后保存，可继续加点调整。"
+    ? "面积按亩和平方米粗略估算；确认名称后保存，可继续加点调整。"
     : "完成边界后，给这块地起个名字再保存。";
   els.list.querySelectorAll("button").forEach((button) => {
     button.disabled = phase !== "idle";
@@ -202,12 +203,12 @@ function renderSavedPolygons() {
       ...(selected ? SELECTED_STYLE : SAVED_STYLE),
       bubblingMouseEvents: true,
     });
-    const tooltip = `<strong>${escapeHtml(field.name)}</strong><br>${escapeHtml(formatAreaHectares(polygonAreaSqm(field.points)))}`;
+    const tooltip = `<strong>${escapeHtml(field.name)}</strong><br>${escapeHtml(formatAreaMu(polygonAreaSqm(field.points)))} · 点击查看少雨检查`;
     polygon.bindTooltip(tooltip, { className: "fields-map-tooltip", sticky: true, direction: "top", opacity: 1 });
     polygon.on("click", (event) => {
       if (state.phase !== "idle") return;
       if (event.originalEvent?.stopPropagation) event.originalEvent.stopPropagation();
-      selectSavedField(field.id, { fit: false });
+      checkSavedField(field.id);
     });
     polygon.addTo(savedLayer);
   });
@@ -230,9 +231,9 @@ function renderFieldsList() {
     const id = escapeHtml(field.id);
     const disabled = actionsDisabled ? " disabled" : "";
     return `<li class="field-item${selected ? " is-selected" : ""}">
-      <button class="field-item-main" type="button" data-field-action="select" data-field-id="${id}" aria-pressed="${selected ? "true" : "false"}"${disabled}>
+      <button class="field-item-main" type="button" data-field-action="select" data-field-id="${id}" aria-label="查看「${escapeHtml(field.name)}」的少雨检查" aria-pressed="${selected ? "true" : "false"}" title="点击查看这块地的少雨检查"${disabled}>
         <span class="field-item-dot" aria-hidden="true"></span>
-        <span class="field-item-text"><strong>${escapeHtml(field.name)}</strong><small>${escapeHtml(formatAreaHectares(areaSqm))} · ${escapeHtml(formatAreaSquareMeters(areaSqm))}</small></span>
+        <span class="field-item-text"><strong>${escapeHtml(field.name)}</strong><small>${escapeHtml(formatAreaMu(areaSqm))} · ${escapeHtml(formatAreaSquareMeters(areaSqm))}</small></span>
       </button>
       <button class="field-item-delete" type="button" data-field-action="delete" data-field-id="${id}" aria-label="删除地块：${escapeHtml(field.name)}"${disabled}>删除</button>
     </li>`;
@@ -359,10 +360,10 @@ function handleSaveDraft(event) {
   renderFieldsList();
   syncFieldControls();
   fitSavedFields({ onlyId: record.id, maxZoom: 17 });
-  setFieldsStatus(`已保存「${record.name}」，面积约 ${formatAreaHectares(record.areaSqm)}。`, "success");
+  setFieldsStatus(`已保存「${record.name}」，面积约 ${formatAreaMu(record.areaSqm)}。`, "success");
 }
 
-function selectSavedField(id, { fit = false } = {}) {
+function checkSavedField(id) {
   if (state.phase !== "idle") return;
   const field = state.fields.find((candidate) => candidate.id === id);
   if (!field) return;
@@ -371,7 +372,9 @@ function selectSavedField(id, { fit = false } = {}) {
   renderSavedPolygons();
   renderFieldsList();
   syncFieldControls();
-  if (fit) fitSavedFields({ onlyId: id, maxZoom: 17 });
+  const dialog = state.els?.dialog;
+  if (dialog?.open) dialog.close();
+  if (typeof state.onCheckField === "function") state.onCheckField({ ...field });
 }
 
 function deleteSavedField(id) {
@@ -416,7 +419,10 @@ function initializeFieldsMap() {
     state.draftLayer = L.layerGroup().addTo(map);
     map.on("click", handleFieldMapClick);
     map.on("dblclick", handleFieldMapDoubleClick);
+    renderSavedPolygons();
+    renderDraft();
     fitSavedFields({ maxZoom: 15 });
+    syncFieldControls();
   } catch (error) {
     console.warn("Fields map initialization failed:", error);
     state.map = null;
@@ -428,8 +434,41 @@ function initializeFieldsMap() {
   }
 }
 
+function handleFieldsDialogClose() {
+  document.body.classList.remove("fields-modal-open");
+  if (state.phase !== "idle") cancelDraft();
+  state.els?.trigger?.focus({ preventScroll: true });
+}
+
+function openFieldsDialog() {
+  const els = state.els;
+  const dialog = els?.dialog;
+  if (!dialog || dialog.open) return;
+  if (typeof dialog.showModal === "function") dialog.showModal();
+  else dialog.setAttribute("open", "");
+  document.body.classList.add("fields-modal-open");
+  if (!state.map) initializeFieldsMap();
+  syncFieldControls();
+  window.requestAnimationFrame(() => {
+    if (!dialog.open) return;
+    if (state.map) {
+      state.map.invalidateSize({ animate: false, pan: false });
+      fitSavedFields({ maxZoom: 15 });
+    }
+    // With no saved plots there is nothing to manage in the dialog yet, so
+    // entering the drawing mode directly saves the extra click.
+    if (state.map && state.phase === "idle" && state.fields.length === 0) startDraft();
+  });
+}
+
 function bindFieldEvents() {
   const els = state.els;
+  els.trigger?.addEventListener("click", openFieldsDialog);
+  els.dialog?.addEventListener("close", handleFieldsDialogClose);
+  els.dialog?.addEventListener("click", (event) => {
+    if (event.target === els.dialog) els.dialog.close();
+  });
+  els.dialogClose?.addEventListener("click", () => els.dialog?.close());
   els.drawStart.addEventListener("click", startDraft);
   els.finish.addEventListener("click", finishDraft);
   els.resume.addEventListener("click", resumeDraft);
@@ -445,13 +484,16 @@ function bindFieldEvents() {
       : null;
     if (!button || !els.list.contains(button) || button.disabled) return;
     const id = button.dataset.fieldId;
-    if (button.dataset.fieldAction === "select") selectSavedField(id, { fit: true });
+    if (button.dataset.fieldAction === "select") checkSavedField(id);
     else if (button.dataset.fieldAction === "delete") deleteSavedField(id);
   });
 }
 
-export function setupFieldPlots() {
+export function setupFieldPlots(options = {}) {
   const els = {
+    trigger: byId("location-draw-field"),
+    dialog: byId("fields-dialog"),
+    dialogClose: byId("fields-dialog-close"),
     map: byId("fields-map"),
     mapWrap: byId("fields-map-wrap"),
     mapFallback: byId("fields-map-fallback"),
@@ -479,10 +521,10 @@ export function setupFieldPlots() {
   };
   if (!els.map || !els.form || !els.list) return;
   state.els = els;
+  state.onCheckField = typeof options.onCheckField === "function" ? options.onCheckField : null;
   const storage = getStorage();
   state.fields = storage ? loadStoredFields(storage) : [];
   bindFieldEvents();
-  initializeFieldsMap();
   if (!storage) {
     setFieldsStatus("当前浏览器无法使用本地存储，地块将无法保存。请检查浏览器隐私设置或使用普通窗口。", "warning");
   }
