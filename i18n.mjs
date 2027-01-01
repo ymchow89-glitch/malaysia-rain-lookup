@@ -151,6 +151,13 @@ const TEMPLATE_RULES = [
   [/^降雨强度示意动画：(\d{2}:\d{2})，雨强 (.+?) (?:毫米\/小时|mm\/h)（(.+?)）。$/, (m, lang) => choose(lang, `Schematic rain-intensity animation: ${m[1]}, intensity ${m[2]} mm/h (${translateText(lang, m[3])}).`, `Animasi skematik intensiti hujan: ${m[1]}, intensiti ${m[2]} mm/j (${translateText(lang, m[3])}).`)],
   [/^(\d{2}:\d{2}) · (.+?) · (.+)$/, (m, lang) => `${m[1]} · ${translateText(lang, m[2])} · ${translateText(lang, m[3])}`],
 
+  // Optional OpenWeather model and its daily rainfall panel.
+  [/^OpenWeather 已连接（One Call 3\.0），本次提供 (\d+) 天每日雨量。$/, (m, lang) => choose(lang, `OpenWeather connected (One Call 3.0); ${m[1]} days of daily rainfall available.`, `OpenWeather disambungkan (One Call 3.0); ${m[1]} hari hujan harian tersedia.`)],
+  [/^OpenWeather 已连接，但只返回了 (\d+) 天可用数据，暂不足以加入模型对比。$/, (m, lang) => choose(lang, `OpenWeather connected, but only ${m[1]} days of usable data were returned — not enough to join the model comparison.`, `OpenWeather disambungkan, tetapi hanya ${m[1]} hari data boleh guna dikembalikan — tidak cukup untuk menyertai perbandingan model.`)],
+  [/^OpenWeather 已连接，但 One Call 3\.0 不可用；当前使用 Forecast 5 天接口（3 小时聚合），本次提供 (\d+) 天每日雨量。$/, (m, lang) => choose(lang, `OpenWeather connected, but One Call 3.0 is unavailable; using the Forecast 5-day endpoint (3-hour aggregation) instead, with ${m[1]} days of daily rainfall.`, `OpenWeather disambungkan, tetapi One Call 3.0 tidak tersedia; menggunakan endpoint ramalan 5 hari (agregat 3 jam) pula, dengan ${m[1]} hari hujan harian.`)],
+  [/^OpenWeather 暂时不可用（HTTP (\d+)），请稍后再试。$/, (m, lang) => choose(lang, `OpenWeather is temporarily unavailable (HTTP ${m[1]}). Try again later.`, `OpenWeather tidak tersedia buat masa ini (HTTP ${m[1]}). Cuba lagi kemudian.`)],
+  [/^未来 (\d+) 天每日雨量$/, (m, lang) => choose(lang, `Daily rainfall for the next ${m[1]} days`, `Hujan harian untuk ${m[1]} hari akan datang`)],
+
   // Errors and app furniture.
   [/^请输入至少 (\d+) 个字符的马来西亚地名。$/, (m, lang) => choose(lang, `Enter a Malaysian place name with at least ${m[1]} characters.`, `Masukkan nama tempat dengan sekurang-kurangnya ${m[1]} aksara.`)],
   [/^地点名称过长，请控制在 (\d+) 个字符以内。$/, (m, lang) => choose(lang, `Place name is too long. Keep it within ${m[1]} characters.`, `Nama tempat terlalu panjang. Hadkan kepada ${m[1]} aksara.`)],

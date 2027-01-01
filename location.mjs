@@ -1014,8 +1014,19 @@ async function requestJson(url, { fetchImpl = globalThis.fetch, signal, label, h
     throw new Error(`${label}网络请求失败，请检查网络连接。`);
   }
   if (!response.ok) {
+    let upstreamMessage = "";
+    let upstreamCode = null;
+    try {
+      const body = await response.json();
+      if (typeof body?.message === "string") upstreamMessage = body.message.trim().slice(0, 240);
+      if (body?.cod !== undefined && body?.cod !== null) upstreamCode = body.cod;
+    } catch {
+      // Error bodies are a diagnostic bonus; keep the HTTP status if they are not JSON.
+    }
     const error = new Error(`${label}请求失败（HTTP ${response.status}）。`);
     error.status = response.status;
+    error.upstreamMessage = upstreamMessage;
+    error.upstreamCode = upstreamCode;
     throw error;
   }
   try {
@@ -1382,7 +1393,14 @@ export function buildModelComparison({
   };
 }
 
+function openWeatherInvalidDataError(message) {
+  const error = new Error(message);
+  error.code = "INVALID_DATA";
+  return error;
+}
+
 async function fetchOpenWeatherForecast(place, apiKey, { fetchImpl, signal }) {
+  let oneCallError = null;
   try {
     const payload = await requestJson(buildOpenWeatherOneCallUrl(place, apiKey), {
       fetchImpl,
@@ -1390,9 +1408,11 @@ async function fetchOpenWeatherForecast(place, apiKey, { fetchImpl, signal }) {
       label: "OpenWeather",
     });
     const canonical = parseOpenWeatherOneCall(payload);
-    if (canonical) return canonical;
+    if (canonical) return { canonical, source: "onecall", oneCallError: null };
+    oneCallError = openWeatherInvalidDataError("One Call 3.0 返回的逐日雨量不完整。");
   } catch (error) {
     if (isAbortError(error)) throw error;
+    oneCallError = error;
   }
   let payload;
   try {
@@ -1403,24 +1423,104 @@ async function fetchOpenWeatherForecast(place, apiKey, { fetchImpl, signal }) {
     });
   } catch (error) {
     if (isAbortError(error)) throw error;
+    error.oneCallError = oneCallError;
     throw error;
   }
   const canonical = parseOpenWeatherForecast5(payload);
-  if (canonical) return canonical;
-  const invalid = new Error("OpenWeather 返回的数据格式异常。");
-  invalid.code = "INVALID_DATA";
+  if (canonical) return { canonical, source: "forecast5", oneCallError };
+  const invalid = openWeatherInvalidDataError("OpenWeather 返回的数据格式异常。");
+  invalid.oneCallError = oneCallError;
   throw invalid;
+}
+
+function openWeatherFailureKind(error) {
+  const status = error?.status;
+  if (error?.code === "INVALID_DATA") return "invalid-data";
+  if (status === 429) return "rate-limit";
+  if (status === 400 || status === 401 || status === 403) return "key-or-access";
+  if (!status && /网络请求失败/.test(error?.message || "")) return "network";
+  if (status) return "http-error";
+  return "unavailable";
+}
+
+function openWeatherAttemptStatus(error) {
+  if (!error) return "request failed";
+  if (error.code === "INVALID_DATA") return "invalid response";
+  if (Number.isFinite(error.status)) return `HTTP ${error.status}`;
+  if (/网络请求失败/.test(error.message || "")) return "network error";
+  return "request failed";
 }
 
 function openWeatherErrorMessage(error) {
   const status = error?.status;
   if (status === 400 || status === 401 || status === 403) {
-    return "OpenWeather API key 无效或未开通所需接口，请检查 API key。";
+    return "OpenWeather 拒绝了 API key。新 key 最长约需 2 小时生效；请确认 key 正确，并检查 One Call 3.0 是否已订阅。";
   }
-  if (status === 429) return "OpenWeather 请求次数超限，请稍后再试。";
+  if (status === 429) return "OpenWeather 请求次数或额度已用尽（HTTP 429），请稍后重试。";
   if (error?.code === "INVALID_DATA") return error.message;
-  if (/网络请求失败/.test(error?.message || "")) return "OpenWeather 暂时无法连接，请检查网络。";
+  if (/网络请求失败/.test(error?.message || "")) return "OpenWeather 暂时无法连接，请检查网络，或稍后重试。";
+  if (status) return `OpenWeather 暂时不可用（HTTP ${status}），请稍后再试。`;
   return "OpenWeather 暂时不可用，请稍后再试。";
+}
+
+// Summarize both OpenWeather attempts so the UI can explain exactly what
+// worked, whether the 5-day fallback is in use, and what failed. The API key
+// itself is never included in this summary.
+export function summarizeOpenWeatherStatus({
+  configured = false,
+  keyError = "",
+  outcome = null,
+  failure = null,
+  model = null,
+} = {}) {
+  if (!configured) {
+    return { configured: false, state: "unconfigured", connected: false, source: null, sourceLabel: "", days: 0, maxDays: 0, message: "", detail: "" };
+  }
+  if (keyError) {
+    return { configured: true, state: "invalid-key", connected: false, failureCode: "invalid-key", source: null, sourceLabel: "", days: 0, maxDays: 0, message: keyError, detail: "" };
+  }
+  if (!outcome) {
+    const status = Number.isFinite(failure?.status) ? failure.status : null;
+    const oneCallStatus = Number.isFinite(failure?.oneCallError?.status) ? failure.oneCallError.status : null;
+    return {
+      configured: true,
+      state: "failed",
+      connected: false,
+      failureCode: openWeatherFailureKind(failure),
+      status,
+      oneCallStatus,
+      source: null,
+      sourceLabel: "",
+      days: 0,
+      maxDays: 0,
+      message: openWeatherErrorMessage(failure),
+      detail: `One Call 3.0: ${openWeatherAttemptStatus(failure?.oneCallError)} · Forecast 5: ${openWeatherAttemptStatus(failure)}`,
+    };
+  }
+  const source = outcome.source === "forecast5" ? "forecast5" : "onecall";
+  const sourceLabel = source === "forecast5" ? "Forecast 5（3 小时聚合）" : "One Call 3.0";
+  const maxDays = source === "forecast5" ? 5 : 8;
+  const days = Array.isArray(model?.days) ? model.days.length : 0;
+  if (source === "onecall") {
+    const message = days >= MINIMUM_OPENWEATHER_PARTIAL_DAYS
+      ? `OpenWeather 已连接（One Call 3.0），本次提供 ${days} 天每日雨量。`
+      : `OpenWeather 已连接，但只返回了 ${days} 天可用数据，暂不足以加入模型对比。`;
+    return {
+      configured: true, state: days >= MINIMUM_OPENWEATHER_PARTIAL_DAYS ? "connected" : "limited", connected: true,
+      source, sourceLabel, days, maxDays, message, detail: "",
+    };
+  }
+  return {
+    configured: true,
+    state: "limited",
+    connected: true,
+    source,
+    sourceLabel,
+    days,
+    maxDays,
+    message: `OpenWeather 已连接，但 One Call 3.0 不可用；当前使用 Forecast 5 天接口（3 小时聚合），本次提供 ${days} 天每日雨量。`,
+    detail: `One Call 3.0: ${openWeatherAttemptStatus(outcome.oneCallError)}`,
+  };
 }
 
 export async function fetchLocationOutlook(
@@ -1464,6 +1564,8 @@ export async function fetchLocationOutlook(
     popMax: forecast.days.map((day) => day.popMaxPct),
   });
 
+  const openWeatherOutcome = openWeatherResult.status === "fulfilled" ? openWeatherResult.value : null;
+  const openWeatherFailure = openWeatherResult.status === "rejected" ? openWeatherResult.reason : null;
   const modelComparison = buildModelComparison({
     targetDates: forecast.days.map((day) => day.date),
     bestMatchDays: forecast.days,
@@ -1471,9 +1573,17 @@ export async function fetchLocationOutlook(
     weatherNext3Error: wn3Result.status === "rejected" ? (wn3Result.reason?.message || "请求失败") : "",
     comparisonPayload: comparisonResult.status === "fulfilled" ? comparisonResult.value : null,
     comparisonError: comparisonResult.status === "rejected" ? (comparisonResult.reason?.message || "请求失败") : "",
-    openWeatherPayload: openWeatherResult.status === "fulfilled" ? openWeatherResult.value : null,
+    openWeatherPayload: openWeatherOutcome?.canonical ?? null,
     openWeatherError: openWeatherKeyError
-      || (openWeatherResult.status === "rejected" ? openWeatherErrorMessage(openWeatherResult.reason) : ""),
+      || (openWeatherFailure ? openWeatherErrorMessage(openWeatherFailure) : ""),
+  });
+  const openWeatherModel = modelComparison.models.find((model) => model.key === "openweather") ?? null;
+  const openWeather = summarizeOpenWeatherStatus({
+    configured: Boolean(String(openWeatherKey ?? "").trim()),
+    keyError: openWeatherKeyError,
+    outcome: openWeatherOutcome,
+    failure: openWeatherFailure,
+    model: openWeatherModel,
   });
 
   return {
@@ -1485,5 +1595,6 @@ export async function fetchLocationOutlook(
     current: forecast.current,
     ...evaluation,
     modelComparison,
+    openWeather,
   };
 }

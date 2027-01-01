@@ -105,6 +105,15 @@
               </form>
               <p class="openweather-message" id="openweather-status" role="status" aria-live="polite"></p>
               <p class="openweather-help" id="openweather-help">优先使用 One Call 3.0（8 天）；不可用时改用 5 天 / 3 小时预报。OpenWeather 数据不足 15 天时只作部分区间对比，不参与 15 天均值与共识；不影响主判据。</p>
+              <div class="openweather-diagnosis" id="openweather-diagnosis" hidden>
+                <p class="openweather-diagnosis-detail" id="openweather-diagnosis-detail"><span>接口检查：</span><code id="openweather-diagnosis-detail-text"></code></p>
+                <p class="openweather-diagnosis-guidance" id="openweather-diagnosis-guidance"></p>
+                <p class="openweather-diagnosis-links">
+                  <a href="https://home.openweathermap.org/api_keys" target="_blank" rel="noopener noreferrer">OpenWeather 控制台 · API keys ↗</a>
+                  <a href="https://openweathermap.org/api/one-call-3" target="_blank" rel="noopener noreferrer">One Call 3.0 订阅说明 ↗</a>
+                  <a href="https://openweathermap.org/faq" target="_blank" rel="noopener noreferrer">API key 生效 FAQ ↗</a>
+                </p>
+              </div>
             </div>
           </details>
           <div class="location-status" id="location-status" role="status" aria-live="polite" hidden></div>
