@@ -11,6 +11,7 @@ import {
   writeStoredFields,
 } from "./fields.mjs";
 import { MALAYSIA_BOUNDS, MALAYSIA_VIEW_BOUNDS } from "./location.mjs";
+import { getLanguage, translateText } from "./i18n.mjs";
 
 const FIELD_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 const FIELD_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors';
@@ -381,7 +382,7 @@ function deleteSavedField(id) {
   if (state.phase !== "idle") return;
   const field = state.fields.find((candidate) => candidate.id === id);
   if (!field) return;
-  const confirmed = window.confirm(`删除地块「${field.name}」？\n删除后无法恢复。`);
+  const confirmed = window.confirm(translateText(getLanguage(), `删除地块「${field.name}」？\n删除后无法恢复。`));
   if (!confirmed) return;
   const nextFields = state.fields.filter((candidate) => candidate.id !== id);
   if (!persistFields(nextFields)) return;

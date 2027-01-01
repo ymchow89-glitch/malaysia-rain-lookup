@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hans" data-theme="island">
+<html lang="zh-MY" data-theme="island">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -65,7 +65,12 @@
       <section class="section location-section" id="location-section" aria-labelledby="location-title">
         <div class="section-heading location-heading">
           <div>
-            <h1 id="location-title">马来西亚<br><span class="island-highlight">任何地点</span></h1>
+            <h1 id="location-title" data-i18n-skip>马来西亚<span class="island-highlight">任何地点</span></h1>
+          </div>
+          <div class="language-switcher" id="language-switcher" role="group" aria-label="语言 / Language / Bahasa" data-i18n-skip>
+            <button type="button" data-language="zh" aria-pressed="true" title="中文" lang="zh-MY">中文</button>
+            <button type="button" data-language="ms" aria-pressed="false" title="Bahasa Melayu" lang="ms-MY">BM</button>
+            <button type="button" data-language="en" aria-pressed="false" title="English" lang="en-MY">EN</button>
           </div>
         </div>
         <p class="section-intro location-intro">输入城市、新村、镇名或地址，也可以直接在地图上选点，或粘贴坐标 / Google Maps 完整链接；确定精确经纬度后，即可用四项判据查看当地未来 15 天的少雨信号，以及每天雨量最大的时段。</p>

@@ -20,6 +20,7 @@ import {
 import { createRainScene } from "./rain-animation.mjs";
 import { setupFieldPlots } from "./field-ui.mjs";
 import { fieldQueryPoint, formatAreaMu } from "./fields.mjs";
+import { getLanguage, initLanguage, setLanguage, LANGUAGE_TITLE_HTML } from "./i18n.mjs";
 
 const state = {
   deferredInstallPrompt: null,
@@ -32,6 +33,7 @@ const state = {
   locationMarker: null,
   locationMapSelected: null,
   lastReport: null,
+  locationQuery: "",
   activeDaysModelKey: "best_match",
   rainScene: null,
   rainDay: null,
@@ -122,6 +124,7 @@ function clearLocationOutcome() {
   const candidates = $("location-candidates");
   candidates.hidden = true;
   candidates.innerHTML = "";
+  state.locationQuery = "";
   const result = $("location-result");
   result.hidden = true;
   result.innerHTML = "";
@@ -461,7 +464,7 @@ function buildDailyCardsHtml(days, { isEnsembleMean = false } = {}) {
         ? "降雨概率缺失"
         : `降雨概率 ${Math.round(pop)}%`;
     const peak = dailyPeakPresentation(day);
-    const aria = `${formatDateShort(day.date)} ${formatWeekday(day.date)}，${mm === null ? "雨量缺失" : `${formatNumber(mm)} 毫米`}，${peak.aria}，${popAria}，${isRain ? "雨日" : "非雨日"}。点击查看当天降雨动画`;
+    const aria = [formatDateShort(day.date), formatWeekday(day.date), mm === null ? "雨量缺失" : `${formatNumber(mm)} 毫米`, peak.aria, popAria, isRain ? "雨日" : "非雨日", "点击查看当天降雨动画"].join(" · ");
     return `
       <button type="button" class="location-day ${isRain ? "is-rain" : ""}" data-rain-date="${escapeHtml(day.date)}" aria-pressed="false" aria-label="${escapeHtml(aria)}">
         <span class="location-day-date">${escapeHtml(formatDateShort(day.date))}<small>${escapeHtml(formatWeekday(day.date))}</small></span>
@@ -1060,12 +1063,16 @@ async function loadLocationOutlook(place, request) {
   result.innerHTML = "";
   setLocationStatus(`正在获取「${place.name}」的 15 天预报与多模型对比数据…`, "info");
   try {
-    const needsReverse = place.source === "coordinates"
-      && (place.name === "地图选点" || place.name === "坐标点");
+    const language = getLanguage();
+    const placeName = String(place.name || "");
+    const needsReverse = place.kind !== "field-plot" && (
+      (place.source === "coordinates" && (placeName === "地图选点" || placeName === "坐标点"))
+      || (language !== "zh" && /[\u4e00-\u9fff]/.test(placeName))
+    );
     const [report, reversed] = await Promise.all([
       fetchLocationOutlook(place, { signal: request.signal }),
       needsReverse
-        ? reverseGeocodeMalaysia(place.latitude, place.longitude, { signal: request.signal }).catch(() => null)
+        ? reverseGeocodeMalaysia(place.latitude, place.longitude, { signal: request.signal, language }).catch(() => null)
         : Promise.resolve(null),
     ]);
     if (request.serial !== state.locationSerial) return;
@@ -1075,7 +1082,7 @@ async function loadLocationOutlook(place, request) {
       report.place = {
         ...report.place,
         name: reversed.name,
-        detail: `${reversed.detail} · ${coordPart}`,
+        detail: place.source === "coordinates" ? `${reversed.detail} · ${coordPart}` : reversed.detail,
       };
     }
     const selectedIndex = state.locationCandidates.findIndex((candidate) => candidate.id === place.id && candidate.source === place.source);
@@ -1162,11 +1169,12 @@ async function handleLocationSubmit(event) {
     await loadLocationOutlook(target, request);
     return;
   }
+  state.locationQuery = String(query || "").trim();
   clearLocationMapSelection();
   setLocationBusy(true);
   setLocationStatus("正在马来西亚范围内查找地点…", "info");
   try {
-    const candidates = await searchMalaysiaPlaces(query, { signal: request.signal });
+    const candidates = await searchMalaysiaPlaces(query, { signal: request.signal, language: getLanguage() });
     if (request.serial !== state.locationSerial) return;
     state.locationCandidates = candidates;
     if (candidates.length === 0) {
@@ -1301,6 +1309,95 @@ function setupActions() {
   });
 }
 
+function refreshLocalizedLocationPlace(language) {
+  const report = state.lastReport;
+  const place = report?.place;
+  if (!report || !place || place.kind === "field-plot") return;
+  if ($("location-result").hidden || state.locationController) return;
+  const latitude = toFinite(place.latitude);
+  const longitude = toFinite(place.longitude);
+  if (latitude === null || longitude === null) return;
+  const serial = state.locationSerial;
+  const searchedFromQuery = state.locationQuery && (place.source === "openstreetmap" || place.source === "open-meteo");
+  const localizedPromise = searchedFromQuery
+    ? searchMalaysiaPlaces(state.locationQuery, { language }).then((candidates) => {
+      const samePlace = candidates.find((candidate) => candidate.id === place.id);
+      if (samePlace) return { name: samePlace.name, detail: samePlace.detail };
+      const nearest = candidates
+        .map((candidate) => ({
+          candidate,
+          distance: Math.hypot(candidate.latitude - latitude, candidate.longitude - longitude),
+        }))
+        .filter((item) => item.distance < 0.01)
+        .sort((a, b) => a.distance - b.distance)[0];
+      return nearest ? { name: nearest.candidate.name, detail: nearest.candidate.detail } : null;
+    }).catch(() => null)
+    : reverseGeocodeMalaysia(latitude, longitude, { language }).catch(() => null);
+  localizedPromise
+    .then((localized) => {
+      if (!localized || serial !== state.locationSerial || getLanguage() !== language || $("location-result").hidden) return;
+      const current = state.lastReport?.place;
+      if (!current || current.kind === "field-plot") return;
+      if (current.name === localized.name && current.detail === localized.detail) return;
+      const activeModel = state.activeDaysModelKey;
+      const updatedPlace = { ...current, name: localized.name, detail: localized.detail };
+      renderLocationReport({ ...state.lastReport, place: updatedPlace });
+      if (activeModel && activeModel !== state.activeDaysModelKey) updateActiveDaysModelView(activeModel);
+      syncUrlWithPlace(updatedPlace);
+    });
+}
+
+function refreshLocalizedLocationCandidates(language) {
+  const box = $("location-candidates");
+  if (!state.locationQuery || box.hidden || state.locationCandidates.length < 1) return;
+  const serial = state.locationSerial;
+  const previous = state.locationCandidates[state.locationSelectedIndex] || null;
+  searchMalaysiaPlaces(state.locationQuery, { language })
+    .then((candidates) => {
+      if (!candidates.length || serial !== state.locationSerial || getLanguage() !== language || box.hidden) return;
+      if (previous) {
+        let nextIndex = candidates.findIndex((candidate) => candidate.id === previous.id);
+        if (nextIndex < 0) {
+          const nearest = candidates
+            .map((candidate, index) => ({
+              index,
+              distance: Math.hypot(candidate.latitude - previous.latitude, candidate.longitude - previous.longitude),
+            }))
+            .filter((item) => item.distance < 0.01)
+            .sort((a, b) => a.distance - b.distance)[0];
+          nextIndex = nearest ? nearest.index : -1;
+        }
+        state.locationSelectedIndex = nextIndex;
+      }
+      state.locationCandidates = candidates;
+      renderLocationCandidates();
+    })
+    .catch(() => {});
+}
+
+function applyLanguageChrome(language) {
+  const title = $("location-title");
+  if (title) title.innerHTML = LANGUAGE_TITLE_HTML[language] || LANGUAGE_TITLE_HTML.zh;
+  document.querySelectorAll("#language-switcher [data-language]").forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.language === language));
+  });
+  refreshLocalizedLocationPlace(language);
+  refreshLocalizedLocationCandidates(language);
+}
+
+function setupLanguageSwitcher() {
+  const switcher = $("language-switcher");
+  if (!switcher) return;
+  switcher.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-language]");
+    if (!button || !switcher.contains(button)) return;
+    setLanguage(button.dataset.language);
+  });
+  document.addEventListener("languagechange", (event) => {
+    applyLanguageChrome(event.detail.language);
+  });
+}
+
 function registerServiceWorker() {
   if (!("serviceWorker" in navigator) || !window.isSecureContext) return;
   window.addEventListener("load", () => {
@@ -1311,6 +1408,8 @@ function registerServiceWorker() {
 }
 
 function start() {
+  applyLanguageChrome(initLanguage());
+  setupLanguageSwitcher();
   setupActions();
   setupLocationLookup();
   setupFieldPlots({ onCheckField: checkFieldPlot });

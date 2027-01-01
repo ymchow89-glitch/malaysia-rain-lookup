@@ -145,7 +145,17 @@ export function normalizePlaceQuery(value) {
   return normalized;
 }
 
-export function buildNominatimUrl(query) {
+function nominatimLanguageHeader(language) {
+  if (language === "en") return "en,ms,zh-CN,zh";
+  if (language === "ms") return "ms,en,zh-CN,zh";
+  return "zh-CN,zh,en";
+}
+
+function fallbackLanguageCode(language) {
+  return language === "zh" ? "zh" : "en";
+}
+
+export function buildNominatimUrl(query, language = "zh") {
   const normalized = normalizePlaceQuery(query);
   const url = new URL(NOMINATIM_SEARCH_URL);
   url.search = new URLSearchParams({
@@ -154,18 +164,18 @@ export function buildNominatimUrl(query) {
     countrycodes: LOCATION_CONFIG.countryCode.toLowerCase(),
     limit: "6",
     addressdetails: "1",
-    "accept-language": "zh-CN,zh,en",
+    "accept-language": nominatimLanguageHeader(language),
   }).toString();
   return url.toString();
 }
 
-export function buildGeocodingFallbackUrl(query) {
+export function buildGeocodingFallbackUrl(query, language = "zh") {
   const normalized = normalizePlaceQuery(query);
   const url = new URL(GEOCODING_FALLBACK_URL);
   url.search = new URLSearchParams({
     name: normalized,
     count: "6",
-    language: "zh",
+    language: fallbackLanguageCode(language),
     format: "json",
     countryCode: LOCATION_CONFIG.countryCode,
   }).toString();
@@ -467,7 +477,7 @@ export function normalizeOpenMeteoGeocodingResults(payload) {
   return candidates;
 }
 
-export function buildNominatimReverseUrl(latitude, longitude) {
+export function buildNominatimReverseUrl(latitude, longitude, language = "zh") {
   const coords = placeCoordinates({ latitude, longitude });
   const url = new URL(NOMINATIM_REVERSE_URL);
   url.search = new URLSearchParams({
@@ -476,18 +486,19 @@ export function buildNominatimReverseUrl(latitude, longitude) {
     format: "jsonv2",
     zoom: "14",
     addressdetails: "1",
-    "accept-language": "zh-CN,zh,en",
+    "accept-language": nominatimLanguageHeader(language),
   }).toString();
   return url.toString();
 }
 
-export function parseNominatimReverseResult(payload) {
+export function parseNominatimReverseResult(payload, language = "zh") {
   if (!payload || typeof payload !== "object" || payload.error) return null;
   const address = payload.address && typeof payload.address === "object" ? payload.address : {};
   if (address.country_code && String(address.country_code).toLowerCase() !== LOCATION_CONFIG.countryCode.toLowerCase()) {
     return null;
   }
-  const locality = normalizeMalaysianChinese(
+  const localize = (value) => (language === "zh" ? normalizeMalaysianChinese(String(value || "")) : String(value || ""));
+  const locality = localize(
     address.suburb
     || address.town
     || address.city
@@ -497,25 +508,24 @@ export function parseNominatimReverseResult(payload) {
     || payload.name
     || "",
   ).trim();
-  const state = normalizeMalaysianChinese(address.state || "").trim();
+  const state = localize(address.state || "").trim();
   const name = locality || state;
   if (!name) return null;
-  const displayDetail = normalizeMalaysianChinese(
-    [locality, state && state !== locality ? state : "", "马来西亚"].filter(Boolean).join(", "),
-  );
+  const country = language === "zh" ? "马来西亚" : "Malaysia";
+  const displayDetail = [locality, state && state !== locality ? state : "", country].filter(Boolean).join(", ");
   return { name, detail: displayDetail };
 }
 
-export async function reverseGeocodeMalaysia(latitude, longitude, { fetchImpl = globalThis.fetch, signal } = {}) {
+export async function reverseGeocodeMalaysia(latitude, longitude, { fetchImpl = globalThis.fetch, signal, language = "zh" } = {}) {
   try {
-    const url = buildNominatimReverseUrl(latitude, longitude);
+    const url = buildNominatimReverseUrl(latitude, longitude, language);
     const payload = await requestJson(url, {
       fetchImpl,
       signal,
       label: "反向地理编码",
-      headers: { "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8" },
+      headers: { "Accept-Language": nominatimLanguageHeader(language) },
     });
-    return parseNominatimReverseResult(payload);
+    return parseNominatimReverseResult(payload, language);
   } catch (error) {
     if (isAbortError(error)) throw error;
     return null;
@@ -879,15 +889,15 @@ async function requestJson(url, { fetchImpl = globalThis.fetch, signal, label, h
   }
 }
 
-export async function searchMalaysiaPlaces(value, { fetchImpl = globalThis.fetch, signal } = {}) {
+export async function searchMalaysiaPlaces(value, { fetchImpl = globalThis.fetch, signal, language = "zh" } = {}) {
   const query = normalizePlaceQuery(value);
   let primaryError = null;
   try {
-    const payload = await requestJson(buildNominatimUrl(query), {
+    const payload = await requestJson(buildNominatimUrl(query, language), {
       fetchImpl,
       signal,
       label: "地点搜索",
-      headers: { "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8" },
+      headers: { "Accept-Language": nominatimLanguageHeader(language) },
     });
     const candidates = normalizeNominatimResults(payload);
     if (candidates.length > 0) return candidates;
@@ -898,7 +908,7 @@ export async function searchMalaysiaPlaces(value, { fetchImpl = globalThis.fetch
 
   let fallbackError = null;
   try {
-    const payload = await requestJson(buildGeocodingFallbackUrl(query), {
+    const payload = await requestJson(buildGeocodingFallbackUrl(query, language), {
       fetchImpl,
       signal,
       label: "备用地点搜索",

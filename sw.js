@@ -1,4 +1,4 @@
-const CACHE_VERSION = "durian-rain-shell-v23";
+const CACHE_VERSION = "durian-rain-shell-v32";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
@@ -11,6 +11,8 @@ const SHELL_ASSETS = [
   "./rain-animation.mjs",
   "./fields.mjs",
   "./field-ui.mjs",
+  "./i18n.mjs",
+  "./i18n-copy.mjs",
   "./vendor/leaflet/leaflet.css",
   "./vendor/leaflet/leaflet.js",
   "./vendor/leaflet/images/layers.png",
@@ -28,7 +30,8 @@ const SHELL_ASSETS = [
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_VERSION);
-    await cache.addAll(SHELL_ASSETS);
+    // Bypass the browser's HTTP cache so a new shell version never precaches stale modules.
+    await cache.addAll(SHELL_ASSETS.map((asset) => new Request(asset, { cache: "reload" })));
     await self.skipWaiting();
   })());
 });
