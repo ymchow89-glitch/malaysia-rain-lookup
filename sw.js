@@ -1,4 +1,4 @@
-const CACHE_VERSION = "durian-rain-shell-v34";
+const CACHE_VERSION = "durian-rain-shell-v35";
 const SHELL_ASSETS = [
   "./",
   "./index.html",

@@ -12,7 +12,6 @@ import {
   coordinateCandidate,
   fetchLocationOutlook,
   formatCoordinatePair,
-  normalizeOpenWeatherApiKey,
   parseCoordinateTarget,
   rainIntensityBand,
   reverseGeocodeMalaysia,
@@ -42,9 +41,6 @@ const state = {
   rainHour: 0,
   rainPlaying: false,
   rainTimer: null,
-  openWeatherApiKey: "",
-  openWeatherStatus: null,
-  openWeatherRevealDiagnosis: false,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -121,8 +117,6 @@ function startLocationRequest() {
 
 function clearLocationOutcome() {
   destroyRainExperience();
-  state.openWeatherStatus = null;
-  updateOpenWeatherSettings();
   state.locationCandidates = [];
   state.locationSelectedIndex = -1;
   state.lastReport = null;
@@ -138,164 +132,6 @@ function clearLocationOutcome() {
 
 function locationErrorText(error, fallback) {
   return error instanceof Error && error.message ? error.message : fallback;
-}
-
-const OPENWEATHER_STORAGE_KEY = "malaysia-rain-openweather-key";
-
-const OPENWEATHER_GUIDANCE = {
-  "key-or-access": "请按顺序排查：确认粘贴的是完整 API key；新创建的 key 最长约 2 小时后才生效；使用 One Call 3.0 时请检查该订阅是否已启用。",
-  "rate-limit": "OpenWeather 的请求次数或额度已用尽。请查看 OpenWeather 控制台中的套餐与用量，稍后重试。",
-  network: "无法连接 OpenWeather，请检查网络连接后重试。",
-  "invalid-data": "OpenWeather 返回的内容无法解析为每日雨量，请稍后重试。",
-  "http-error": "OpenWeather 暂时不可用，请稍后重试。",
-  unavailable: "OpenWeather 暂时不可用，请稍后重试。",
-  "invalid-key": "请检查 API key 是否完整，且没有多余空格。",
-  limited: "One Call 3.0 通常需要单独订阅；当前已自动改用 Forecast 5 天接口（3 小时聚合）。",
-};
-
-function openWeatherBadgeInfo(connected, status) {
-  if (!connected) return { state: "disconnected", label: "未连接" };
-  if (!status || status.state === "unconfigured") return { state: "pending", label: "待验证" };
-  if (status.state === "connected") return { state: "connected", label: "已连接" };
-  if (status.state === "limited") return { state: "limited", label: "已连接 · 部分天数" };
-  if (status.state === "failed" || status.state === "invalid-key") return { state: "error", label: "连接失败" };
-  return { state: "pending", label: "待验证" };
-}
-
-function renderOpenWeatherDiagnosis() {
-  const box = $("openweather-diagnosis");
-  if (!box) return;
-  const status = state.openWeatherStatus;
-  const diagnostic = Boolean(state.openWeatherApiKey)
-    && Boolean(status)
-    && (status.state === "failed" || status.state === "invalid-key" || status.state === "limited");
-  box.hidden = !diagnostic;
-  if (!diagnostic) return;
-  const detailRow = $("openweather-diagnosis-detail");
-  const detailText = typeof status.detail === "string" ? status.detail.trim() : "";
-  detailRow.hidden = !detailText;
-  $("openweather-diagnosis-detail-text").textContent = detailText;
-  $("openweather-diagnosis-guidance").textContent = status.state === "limited"
-    ? OPENWEATHER_GUIDANCE.limited
-    : OPENWEATHER_GUIDANCE[status.failureCode] || OPENWEATHER_GUIDANCE.unavailable;
-}
-
-function updateOpenWeatherBadge() {
-  const connected = Boolean(state.openWeatherApiKey);
-  const badge = $("openweather-state");
-  const info = openWeatherBadgeInfo(connected, state.openWeatherStatus);
-  badge.textContent = info.label;
-  badge.dataset.state = info.state;
-  $("openweather-remove").hidden = !connected;
-  $("openweather-key-input").placeholder = connected
-    ? "输入新的 API key 以替换"
-    : "粘贴 OpenWeather API key";
-  renderOpenWeatherDiagnosis();
-}
-
-function updateOpenWeatherSettings(message = "", tone = "") {
-  updateOpenWeatherBadge();
-  const status = $("openweather-status");
-  status.textContent = message;
-  status.dataset.tone = tone;
-}
-
-function syncOpenWeatherFromReport(report) {
-  const status = report?.openWeather;
-  if (!status) {
-    state.openWeatherStatus = null;
-    updateOpenWeatherBadge();
-    return;
-  }
-  state.openWeatherStatus = status;
-  if (!state.openWeatherApiKey) {
-    updateOpenWeatherBadge();
-    return;
-  }
-  const tone = status.state === "connected" ? "success" : status.state === "limited" ? "warning" : "error";
-  updateOpenWeatherSettings(status.message || "", tone);
-  const details = $("openweather-settings");
-  const reveal = status.state === "failed"
-    || status.state === "invalid-key"
-    || (status.state === "limited" && state.openWeatherRevealDiagnosis);
-  if (details && reveal) details.open = true;
-  state.openWeatherRevealDiagnosis = false;
-}
-
-function loadOpenWeatherApiKey() {
-  let stored = "";
-  try {
-    stored = window.localStorage.getItem(OPENWEATHER_STORAGE_KEY) || "";
-  } catch {
-    stored = "";
-  }
-  try {
-    state.openWeatherApiKey = stored ? normalizeOpenWeatherApiKey(stored) : "";
-  } catch {
-    state.openWeatherApiKey = "";
-  }
-}
-
-function requeryAfterOpenWeatherChange() {
-  const place = state.lastReport?.place;
-  if (!place) return false;
-  const request = startLocationRequest();
-  clearLocationOutcome();
-  $("location-empty").hidden = true;
-  void loadLocationOutlook(place, request);
-  return true;
-}
-
-function setupOpenWeatherSettings() {
-  loadOpenWeatherApiKey();
-  updateOpenWeatherSettings();
-  $("openweather-form").addEventListener("submit", (event) => {
-    event.preventDefault();
-    let key;
-    try {
-      key = normalizeOpenWeatherApiKey($("openweather-key-input").value);
-    } catch (error) {
-      updateOpenWeatherSettings(
-        locationErrorText(error, "OpenWeather API key 格式不正确，请检查后重试。"),
-        "error",
-      );
-      return;
-    }
-    let stored = true;
-    try {
-      window.localStorage.setItem(OPENWEATHER_STORAGE_KEY, key);
-    } catch {
-      stored = false;
-    }
-    state.openWeatherApiKey = key;
-    state.openWeatherStatus = null;
-    state.openWeatherRevealDiagnosis = Boolean(state.lastReport?.place);
-    $("openweather-key-input").value = "";
-    const requerying = requeryAfterOpenWeatherChange();
-    updateOpenWeatherSettings(
-      stored
-        ? (requerying
-          ? "已在本机保存 OpenWeather API key，正在验证并刷新当前地点…"
-          : "已在本机保存 OpenWeather API key。请先查询一个地点，以验证能否使用。")
-        : (requerying
-          ? "浏览器不允许保存本地设置；正在用当前页面的 API key 验证…"
-          : "浏览器不允许保存本地设置；OpenWeather API key 仅在本次打开页面有效。请先查询一个地点来验证。"),
-      stored ? "success" : "warning",
-    );
-  });
-  $("openweather-remove").addEventListener("click", () => {
-    state.openWeatherApiKey = "";
-    state.openWeatherStatus = null;
-    state.openWeatherRevealDiagnosis = false;
-    $("openweather-key-input").value = "";
-    try {
-      window.localStorage.removeItem(OPENWEATHER_STORAGE_KEY);
-    } catch {
-      // The in-memory key is still cleared below.
-    }
-    requeryAfterOpenWeatherChange();
-    updateOpenWeatherSettings("OpenWeather API key 已移除。", "success");
-  });
 }
 
 const LOCATION_MAP_HINT = "放大后可点选更具体的位置；坐标保留 5 位小数（约 1 米精度）。";
@@ -1084,58 +920,9 @@ function bindModelSwitchControls() {
   });
 }
 
-function renderOpenWeatherDailyHtml(model, status) {
-  if (!status?.configured) return "";
-  const days = Array.isArray(model?.days) ? model.days.slice(0, 8) : [];
-  if (!model?.available || !days.length) {
-    const message = status.message || model?.notice || "OpenWeather 暂时没有可显示的每日雨量。";
-    return `
-      <section class="openweather-daily openweather-daily-unavailable" id="openweather-daily" aria-label="OpenWeather 每日雨量">
-        <div class="openweather-daily-head">
-          <div class="openweather-daily-title">
-            <p class="openweather-daily-kicker">OpenWeather · 每日雨量</p>
-            <h3>本次暂时没有可显示的每日雨量</h3>
-          </div>
-          <span class="openweather-daily-badge" data-source="unavailable">暂不可用</span>
-        </div>
-        <p class="openweather-daily-message">${escapeHtml(message)}</p>
-      </section>`;
-  }
-  const source = status.source === "forecast5" ? "forecast5" : "onecall";
-  const cards = days.map((day) => {
-    const rain = toFinite(day.precipitationMm);
-    const pop = toFinite(day.popMaxPct);
-    const isRain = rain !== null && rain >= 1;
-    const popText = pop === null ? "降雨概率 —" : `降雨概率 ${Math.round(pop)}%`;
-    return `<li class="openweather-day ${isRain ? "is-rain" : "is-dry"}">
-      <span class="openweather-day-date"><strong>${escapeHtml(formatDateShort(day.date))}</strong><em>${escapeHtml(formatWeekday(day.date))}</em></span>
-      <span class="openweather-day-mm"><strong>${escapeHtml(rain === null ? "—" : formatNumber(rain))}</strong><em>mm</em></span>
-      <span class="openweather-day-pop">${escapeHtml(popText)}</span>
-    </li>`;
-  }).join("");
-  const note = source === "forecast5"
-    ? "One Call 3.0 不可用，当前为 Forecast 5 天接口（3 小时聚合）的每日雨量；只覆盖较早的部分日期，不参与主判据、15 天均值与共识。"
-    : "One Call 3.0 的每日雨量，最多 8 天；覆盖不足 15 天，仅作部分区间参考，不参与主判据、15 天均值与共识。";
-  return `
-    <section class="openweather-daily" id="openweather-daily" aria-label="OpenWeather 每日雨量">
-      <div class="openweather-daily-head">
-        <div class="openweather-daily-title">
-          <p class="openweather-daily-kicker">OpenWeather · 每日雨量</p>
-          <h3>未来 ${days.length} 天每日雨量</h3>
-        </div>
-        <span class="openweather-daily-badge" data-source="${source}">${source === "forecast5" ? "5 天回退" : "8 天模式"}</span>
-      </div>
-      <div class="openweather-daily-scroll" role="group" tabindex="0" aria-label="OpenWeather 每日雨量，可横向滚动">
-        <ol class="openweather-daily-list">${cards}</ol>
-      </div>
-      <p class="openweather-daily-note">${escapeHtml(note)}</p>
-    </section>`;
-}
-
 function renderLocationReport(report) {
   destroyRainExperience();
   state.lastReport = report;
-  syncOpenWeatherFromReport(report);
   const current = report.current || {};
   const meta = statusMeta(report.status);
   const criteria = Array.isArray(report.criteria) ? report.criteria : [];
@@ -1172,10 +959,6 @@ function renderLocationReport(report) {
     return `<button class="days-model-tab ${active ? "is-active" : ""}" type="button" data-model-switch="${escapeHtml(model.key)}" aria-pressed="${active ? "true" : "false"}">${escapeHtml(model.shortLabel)}</button>`;
   }).join("");
   const comparisonHtml = renderModelComparisonHtml(report.modelComparison, activeModel.key);
-  const openWeatherHtml = renderOpenWeatherDailyHtml(
-    comparisonModels.find((model) => model.key === "openweather"),
-    report.openWeather,
-  );
 
   const result = $("location-result");
   result.innerHTML = `
@@ -1208,7 +991,6 @@ function renderLocationReport(report) {
       </div>
       <ol class="criteria-grid location-criteria-list">${criteriaHtml}</ol>
       ${comparisonHtml}
-      ${openWeatherHtml}
       <div class="location-subhead location-days-head">
         <h3>未来 15 天 · 逐日雨量 <span class="location-days-model-label">${escapeHtml(daysModelHeading(activeModel))}</span></h3>
         <div class="location-days-tools">
@@ -1263,7 +1045,7 @@ function renderLocationReport(report) {
         </div>
         <p class="rain-caption" id="rain-caption">${escapeHtml(RAIN_CAPTION_BASE)}</p>
       </section>
-      <p class="location-credit">地点搜索：OpenStreetMap Nominatim（有匹配时优先），无结果时回退 Open-Meteo 地名库；坐标也可来自经纬度输入、Google Maps 链接解析或 Leaflet + OpenStreetMap 地图选点（Google 链接仅在浏览器本地提取坐标，不调用 Google API）。预报：Open-Meteo best_match（主判据）、Google DeepMind WeatherNext 3 集合均值（经 Open-Meteo Ensemble API）与 ECMWF IFS 025；OpenWeather 为可选的第三方模型，仅在本地设置 API key 后参与对比。逐日卡片中的“雨峰 / 零星 HH:00”是该模型以马来西亚当地时间计、当天逐小时雨量最大的时段（并列取较早小时；小时数据不足时显示“时段 —”）。数据为模型或格点估算，不是当地雨量计实测。生成于 ${escapeHtml(formatMYT(report.fetchedAt))} MYT。</p>
+      <p class="location-credit">地点搜索：OpenStreetMap Nominatim（有匹配时优先），无结果时回退 Open-Meteo 地名库；坐标也可来自经纬度输入、Google Maps 链接解析或 Leaflet + OpenStreetMap 地图选点（Google 链接仅在浏览器本地提取坐标，不调用 Google API）。预报：Open-Meteo best_match（主判据）、Google DeepMind WeatherNext 3 集合均值（经 Open-Meteo Ensemble API）与 ECMWF IFS 025。逐日卡片中的“雨峰 / 零星 HH:00”是该模型以马来西亚当地时间计、当天逐小时雨量最大的时段（并列取较早小时；小时数据不足时显示“时段 —”）。数据为模型或格点估算，不是当地雨量计实测。生成于 ${escapeHtml(formatMYT(report.fetchedAt))} MYT。</p>
     </div>`;
   result.hidden = false;
   bindDaysScrollControls();
@@ -1288,7 +1070,7 @@ async function loadLocationOutlook(place, request) {
       || (language !== "zh" && /[\u4e00-\u9fff]/.test(placeName))
     );
     const [report, reversed] = await Promise.all([
-      fetchLocationOutlook(place, { signal: request.signal, openWeatherKey: state.openWeatherApiKey }),
+      fetchLocationOutlook(place, { signal: request.signal }),
       needsReverse
         ? reverseGeocodeMalaysia(place.latitude, place.longitude, { signal: request.signal, language }).catch(() => null)
         : Promise.resolve(null),
@@ -1629,7 +1411,6 @@ function start() {
   applyLanguageChrome(initLanguage());
   setupLanguageSwitcher();
   setupActions();
-  setupOpenWeatherSettings();
   setupLocationLookup();
   setupFieldPlots({ onCheckField: checkFieldPlot });
   updateConnection(navigator.onLine);
