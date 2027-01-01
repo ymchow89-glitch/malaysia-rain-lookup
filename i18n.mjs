@@ -163,7 +163,7 @@ const TEMPLATE_RULES = [
   [/^(.+?) 网络请求失败（HTTP (\d+)）。$/, (m, lang) => choose(lang, `${m[1]} network request failed (HTTP ${m[2]}).`, `Permintaan rangkaian ${m[1]} gagal (HTTP ${m[2]}).`)],
   [/^(.+?) (请检查网络后再试一次。|请把图钉拖回马来西亚范围内。|请在地图的马来西亚范围内重新选点。)$/, (m, lang) => `${translateText(lang, m[1])} ${translateText(lang, m[2])}`],
   [/^(.+?)。 (.+?。)$/, (m, lang) => `${translateText(lang, m[1])}. ${translateText(lang, m[2])}`],
-  [/^地点搜索：(.+?)生成于 (.+?) MYT。$/, (m, lang) => choose(lang, `Place search: OpenStreetMap Nominatim · Open-Meteo; map: Leaflet · OpenStreetMap contributors; multi-model data: Open-Meteo & Google WeatherNext. Forecasts are model or grid estimates, not readings from a local rain gauge. Generated at ${m[2]} MYT.`, `Carian lokasi: OpenStreetMap Nominatim · Open-Meteo; peta: Leaflet · OpenStreetMap contributors; data berbilang model: Open-Meteo & Google WeatherNext. Ramalan ialah anggaran model atau grid, bukan bacaan tolok hujan tempatan. Dijana pada ${m[2]} MYT.`)],
+  [/^地点搜索：(.+?)生成于 (.+?) MYT。$/, (m, lang) => choose(lang, `Place search: OpenStreetMap Nominatim · Open-Meteo; map: Leaflet · OpenStreetMap contributors; forecast data: Open-Meteo (ECMWF AIFS Single, NCEP HGEFS 0.25° ensemble mean) & Google WeatherNext 3. Forecasts are model or grid estimates, not readings from a local rain gauge. Generated at ${m[2]} MYT.`, `Carian lokasi: OpenStreetMap Nominatim · Open-Meteo; peta: Leaflet · OpenStreetMap contributors; data ramalan: Open-Meteo (ECMWF AIFS Single, purata ensembel NCEP HGEFS 0.25°) & Google WeatherNext 3. Ramalan ialah anggaran model atau grid, bukan bacaan tolok hujan tempatan. Dijana pada ${m[2]} MYT.`)],
 ];
 
 const numberOrWord = "(?:\\d+(?:\\.\\d+)?|[零一二两三四五六七八九十百千万]+)";

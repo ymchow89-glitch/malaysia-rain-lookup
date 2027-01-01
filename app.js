@@ -34,7 +34,7 @@ const state = {
   locationMapSelected: null,
   lastReport: null,
   locationQuery: "",
-  activeDaysModelKey: "best_match",
+  activeDaysModelKey: "ecmwf_aifs025_single",
   rainScene: null,
   rainDay: null,
   rainHours: null,
@@ -120,7 +120,7 @@ function clearLocationOutcome() {
   state.locationCandidates = [];
   state.locationSelectedIndex = -1;
   state.lastReport = null;
-  state.activeDaysModelKey = "best_match";
+  state.activeDaysModelKey = "ecmwf_aifs025_single";
   const candidates = $("location-candidates");
   candidates.hidden = true;
   candidates.innerHTML = "";
@@ -568,7 +568,7 @@ function renderModelComparisonHtml(modelComparison, activeKey) {
 
   return `
     <div class="location-subhead model-compare-head">
-      <h3>多模型预报对比（含 WeatherNext 3）</h3>
+      <h3>多模型预报对比</h3>
       <span>点击任一模型可切换下方逐日雨量</span>
     </div>
     <div class="model-consensus" data-tone="${escapeHtml(agreementTone)}">
@@ -580,7 +580,7 @@ function renderModelComparisonHtml(modelComparison, activeKey) {
       </div>
       <span class="model-consensus-diff">${escapeHtml(deltaText)}</span>
     </div>
-    <p class="model-consensus-note">共识是速读辅助：只统计完整覆盖 ${windowDays} 天的模型，比较各模型的少雨状态和 ${windowDays} 天累计雨量；主判定仍以上方 best_match 的四项判据为准。</p>
+    <p class="model-consensus-note">共识是速读辅助：只统计完整覆盖 ${windowDays} 天的模型，比较各模型的少雨状态和 ${windowDays} 天累计雨量；主判定仍以上方 AIFS Single 的四项判据为准。</p>
     <div class="model-compare-list" role="group" aria-label="${models.length} 个天气模型的逐日雨量对比">${rowsHtml}</div>`;
 }
 
@@ -589,9 +589,9 @@ function getActiveDaysModel(report) {
   const chosen = models.find((model) => model.key === state.activeDaysModelKey && model.available);
   if (chosen) return chosen;
   return {
-    key: "best_match",
-    shortLabel: "best_match",
-    label: "Open-Meteo best_match",
+    key: "ecmwf_aifs025_single",
+    shortLabel: "AIFS Single",
+    label: "ECMWF AIFS Single",
     isEnsembleMean: false,
     days: Array.isArray(report?.days) ? report.days : [],
   };
@@ -828,7 +828,7 @@ function openRainPanel(day, model, { autoScroll = true } = {}) {
     $("rain-caption").textContent = "这个日期的逐小时雨量不完整，无法按小时绘制降雨动画；全天累计雨量仍以上方数值为准。";
     updateRainPlayButton();
   }
-  panel.dataset.model = model?.key || "best_match";
+  panel.dataset.model = model?.key || "ecmwf_aifs025_single";
   syncRainCardSelection();
   if (autoScroll) {
     window.requestAnimationFrame(() => {
@@ -987,7 +987,7 @@ function renderLocationReport(report) {
       </div>
       <div class="location-subhead">
         <h3>四项少雨判据</h3>
-        <span>${escapeHtml(formatDateShort(report.startDate))} — ${escapeHtml(formatDateShort(report.endDate))} · 15 天（主参考 best_match）</span>
+        <span>${escapeHtml(formatDateShort(report.startDate))} — ${escapeHtml(formatDateShort(report.endDate))} · 15 天（主参考 AIFS Single）</span>
       </div>
       <ol class="criteria-grid location-criteria-list">${criteriaHtml}</ol>
       ${comparisonHtml}
@@ -1012,7 +1012,7 @@ function renderLocationReport(report) {
       <section class="rain-panel" id="location-rain-panel" aria-label="逐日降雨动画" hidden>
         <div class="rain-panel-head">
           <div class="rain-panel-title">
-            <p class="rain-panel-kicker">逐日降雨动画 · <span id="rain-model-name">best_match</span></p>
+            <p class="rain-panel-kicker">逐日降雨动画 · <span id="rain-model-name">AIFS Single</span></p>
             <h3 id="rain-date-title">—</h3>
             <p class="rain-peak-note" id="rain-peak-note">—</p>
           </div>
@@ -1045,7 +1045,7 @@ function renderLocationReport(report) {
         </div>
         <p class="rain-caption" id="rain-caption">${escapeHtml(RAIN_CAPTION_BASE)}</p>
       </section>
-      <p class="location-credit">地点搜索：OpenStreetMap Nominatim（有匹配时优先），无结果时回退 Open-Meteo 地名库；坐标也可来自经纬度输入、Google Maps 链接解析或 Leaflet + OpenStreetMap 地图选点（Google 链接仅在浏览器本地提取坐标，不调用 Google API）。预报：Open-Meteo best_match（主判据）、Google DeepMind WeatherNext 3 集合均值（经 Open-Meteo Ensemble API）与 ECMWF IFS 025。逐日卡片中的“雨峰 / 零星 HH:00”是该模型以马来西亚当地时间计、当天逐小时雨量最大的时段（并列取较早小时；小时数据不足时显示“时段 —”）。数据为模型或格点估算，不是当地雨量计实测。生成于 ${escapeHtml(formatMYT(report.fetchedAt))} MYT。</p>
+      <p class="location-credit">地点搜索：OpenStreetMap Nominatim（有匹配时优先），无结果时回退 Open-Meteo 地名库；坐标也可来自经纬度输入、Google Maps 链接解析或 Leaflet + OpenStreetMap 地图选点（Google 链接仅在浏览器本地提取坐标，不调用 Google API）。预报：Open-Meteo（主判据：ECMWF AIFS Single）、Google DeepMind WeatherNext 3 集合均值（经 Open-Meteo Ensemble API）与 NCEP HGEFS 0.25° 集合平均。逐日卡片中的“雨峰 / 零星 HH:00”是该模型以马来西亚当地时间计、当天逐小时雨量最大的时段（并列取较早小时；小时数据不足时显示“时段 —”）。数据为模型或格点估算，不是当地雨量计实测。生成于 ${escapeHtml(formatMYT(report.fetchedAt))} MYT。</p>
     </div>`;
   result.hidden = false;
   bindDaysScrollControls();

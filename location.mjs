@@ -40,16 +40,17 @@ const GEOCODING_FALLBACK_URL = "https://geocoding-api.open-meteo.com/v1/search";
 const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
 const ENSEMBLE_URL = "https://ensemble-api.open-meteo.com/v1/ensemble";
 const DAY_MS = 86_400_000;
-const COMPARISON_FORECAST_KEYS = Object.freeze(["ecmwf_ifs025"]);
+const PRIMARY_MODEL_KEY = "ecmwf_aifs025_single";
+const COMPARISON_FORECAST_KEYS = Object.freeze(["ncep_hgefs025_ensemble_mean"]);
 const MINIMUM_PARTIAL_COMPARISON_DAYS = 7;
 
 export const COMPARISON_MODELS = Object.freeze([
   Object.freeze({
-    key: "best_match",
-    label: "Open-Meteo best_match",
-    shortLabel: "best_match",
+    key: PRIMARY_MODEL_KEY,
+    label: "ECMWF AIFS Single",
+    shortLabel: "AIFS Single",
     badge: "主参考",
-    subtitle: "自动优选区域高分辨率模型",
+    subtitle: "ECMWF 0.25° AI 确定性预报 · 提供逐日雨量与降雨概率",
     isPrimary: true,
     hasPop: true,
   }),
@@ -64,13 +65,14 @@ export const COMPARISON_MODELS = Object.freeze([
     isEnsembleMean: true,
   }),
   Object.freeze({
-    key: "ecmwf_ifs025",
-    label: "ECMWF IFS 025",
-    shortLabel: "ECMWF IFS",
-    badge: "欧洲中心",
-    subtitle: "物理数值预报模型",
+    key: "ncep_hgefs025_ensemble_mean",
+    label: "HGEFS 0.25° Ensemble Mean",
+    shortLabel: "HGEFS 0.25°",
+    badge: "集合平均",
+    subtitle: "NCEP 集合平均 · 仅提供逐日雨量",
     isPrimary: false,
-    hasPop: true,
+    hasPop: false,
+    isEnsembleMean: true,
   }),
 ]);
 
@@ -543,7 +545,7 @@ export function buildForecastUrl(place) {
     daily: "precipitation_sum,precipitation_probability_max",
     hourly: "precipitation",
     current: "temperature_2m,relative_humidity_2m,precipitation,weather_code,wind_speed_10m",
-    models: "best_match",
+    models: PRIMARY_MODEL_KEY,
   }).toString();
   return url.toString();
 }
@@ -1085,7 +1087,7 @@ function partialModelEntry(meta, days, targetDates) {
 
 export function buildModelComparison({
   targetDates,
-  bestMatchDays,
+  primaryDays,
   weatherNext3Payload = null,
   weatherNext3Error = "",
   comparisonPayload = null,
@@ -1095,7 +1097,7 @@ export function buildModelComparison({
   const models = [];
 
   const primaryMeta = COMPARISON_MODELS[0];
-  models.push(summarizeModelEvaluation(primaryMeta, bestMatchDays, { windowDays }));
+  models.push(summarizeModelEvaluation(primaryMeta, primaryDays, { windowDays }));
 
   const wn3Meta = COMPARISON_MODELS[1];
   if (weatherNext3Payload?.daily) {
@@ -1124,6 +1126,7 @@ export function buildModelComparison({
   }
 
   const singleComparisonModel = COMPARISON_FORECAST_KEYS.length === 1;
+  const minimumComparisonDays = Math.min(MINIMUM_PARTIAL_COMPARISON_DAYS, windowDays);
   for (const key of COMPARISON_FORECAST_KEYS) {
     const meta = COMPARISON_MODELS.find((item) => item.key === key);
     const daily = comparisonPayload?.daily;
@@ -1134,11 +1137,15 @@ export function buildModelComparison({
       const pop = daily[`precipitation_probability_max_${key}`]
         ?? (singleComparisonModel ? daily.precipitation_probability_max : undefined);
       const hourlyPeaks = hourlyPrecipitationPeaks(targetDates, comparisonPayload.hourly, key);
-      const aligned = alignDailySeries(targetDates, daily.time, precip, pop, hourlyPeaks);
-      if (aligned) {
-        models.push(summarizeModelEvaluation(meta, aligned, { windowDays }));
-      } else {
+      const aligned = alignDailySeriesPrefix(targetDates, daily.time, precip, pop, hourlyPeaks);
+      if (!aligned || aligned.length === 0) {
         models.push(unavailableModelEntry(meta, `返回日期不完整，未能对齐 ${windowDays} 天窗口`, windowDays));
+      } else if (aligned.length === windowDays) {
+        models.push(summarizeModelEvaluation(meta, aligned, { windowDays }));
+      } else if (aligned.length >= minimumComparisonDays) {
+        models.push(partialModelEntry(meta, aligned, targetDates));
+      } else {
+        models.push(unavailableModelEntry(meta, `仅覆盖 ${aligned.length}/${windowDays} 天，少于 ${minimumComparisonDays} 天的最低对比要求`, windowDays));
       }
     } else {
       models.push(unavailableModelEntry(meta, comparisonError || `${meta.shortLabel} 暂时不可用`, windowDays));
@@ -1236,7 +1243,7 @@ export async function fetchLocationOutlook(place, { fetchImpl = globalThis.fetch
 
   const modelComparison = buildModelComparison({
     targetDates: forecast.days.map((day) => day.date),
-    bestMatchDays: forecast.days,
+    primaryDays: forecast.days,
     weatherNext3Payload: wn3Result.status === "fulfilled" ? wn3Result.value : null,
     weatherNext3Error: wn3Result.status === "rejected" ? (wn3Result.reason?.message || "请求失败") : "",
     comparisonPayload: comparisonResult.status === "fulfilled" ? comparisonResult.value : null,
