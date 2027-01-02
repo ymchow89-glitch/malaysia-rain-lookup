@@ -606,7 +606,7 @@ function daysModelHeading(model) {
 }
 
 const RAIN_TICK_MS = 900;
-const RAIN_CAPTION_BASE = "雨丝越密、下落越快，表示该小时的雨量越大（单位 mm/h，马来西亚当地时间）。这是根据预报逐小时雨量生成的强度示意，不是实景画面或当地实测雨量。";
+const RAIN_CAPTION_BASE = "雨丝越密、下落越快，表示该小时的雨量越大（单位 mm/h，马来西亚当地时间）。逐时值按原始 24 小时分布比例调整到与当日预报汇总一致（保留两位小数）；这是强度示意，不是实景画面或当地实测雨量。";
 
 function padHour(hour) {
   return `${String(hour).padStart(2, "0")}:00`;
