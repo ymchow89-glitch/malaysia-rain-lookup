@@ -811,16 +811,23 @@ export function buildForecastOutlook(payload) {
     : [];
   const popMax = times15.map((_, index) => toFiniteNumber(popValues[index]));
   const hourlyPeaks = hourlyPrecipitationPeaks(times15, payload.hourly);
+  // Open-Meteo's daily precipitation_sum and the sum of a model's hourly precipitation
+  // can differ (even for the same model). Use one source for every displayed number:
+  // the complete hourly series when it exists, otherwise the API's daily summary.
+  const effectivePrecipitation = times15.map((date, index) => (
+    hourlyPeaks.get(date)?.totalMm ?? precipitation[index]
+  ));
   const days = times15.map((date, index) => {
     const peak = hourlyPeaks.get(date) ?? null;
+    const mm = effectivePrecipitation[index];
     return {
       date,
-      precipitationMm: roundTo(precipitation[index], 2),
+      precipitationMm: roundTo(mm, 2),
       popMaxPct: popMax[index] === null ? null : roundTo(popMax[index], 1),
       peakHour: peak?.hour ?? null,
       peakPrecipitationMm: peak ? peak.peakPrecipitationMm : null,
       hourlyPrecipitationMm: peak?.hours ?? null,
-      isRainDay: precipitation[index] >= LOCATION_CONFIG.rainyDayMm,
+      isRainDay: mm >= LOCATION_CONFIG.rainyDayMm,
     };
   });
   return {
@@ -889,9 +896,11 @@ function hourlyPrecipitationPeaks(targetDates, hourly, modelKey = null) {
       }
     }
     if (!complete) continue;
+    const totalMm = roundTo(hours.reduce((sum, mm) => sum + mm, 0), 2);
     peaks.set(date, {
       hour: peakMm === 0 ? null : peakHour,
       peakPrecipitationMm: roundTo(peakMm, 2),
+      totalMm,
       hours,
     });
   }
@@ -986,14 +995,15 @@ function alignDailySeries(targetDates, times, precipValues, popValues = null, ho
     if (mm === null) return null;
     const pop = Array.isArray(popValues) ? toFiniteNumber(popValues[idx]) : null;
     const peak = hourlyPeaks instanceof Map ? hourlyPeaks.get(date) : null;
+    const effectiveMm = peak ? peak.totalMm : mm;
     days.push({
       date,
-      precipitationMm: roundTo(mm, 2),
+      precipitationMm: roundTo(effectiveMm, 2),
       popMaxPct: pop === null ? null : roundTo(pop, 1),
       peakHour: peak?.hour ?? null,
       peakPrecipitationMm: peak ? peak.peakPrecipitationMm : null,
       hourlyPrecipitationMm: peak?.hours ?? null,
-      isRainDay: mm >= LOCATION_CONFIG.rainyDayMm,
+      isRainDay: effectiveMm >= LOCATION_CONFIG.rainyDayMm,
     });
   }
   return days;
@@ -1015,14 +1025,15 @@ function alignDailySeriesPrefix(targetDates, times, precipValues, popValues = nu
     if (mm === null) break;
     const pop = Array.isArray(popValues) ? toFiniteNumber(popValues[idx]) : null;
     const peak = hourlyPeaks instanceof Map ? hourlyPeaks.get(date) : null;
+    const effectiveMm = peak ? peak.totalMm : mm;
     days.push({
       date,
-      precipitationMm: roundTo(mm, 2),
+      precipitationMm: roundTo(effectiveMm, 2),
       popMaxPct: pop === null ? null : roundTo(pop, 1),
       peakHour: peak?.hour ?? null,
       peakPrecipitationMm: peak ? peak.peakPrecipitationMm : null,
       hourlyPrecipitationMm: peak?.hours ?? null,
-      isRainDay: mm >= LOCATION_CONFIG.rainyDayMm,
+      isRainDay: effectiveMm >= LOCATION_CONFIG.rainyDayMm,
     });
   }
   return days;

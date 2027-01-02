@@ -464,14 +464,14 @@ function buildDailyCardsHtml(days, { isEnsembleMean = false } = {}) {
         ? "降雨概率缺失"
         : `降雨概率 ${Math.round(pop)}%`;
     const peak = dailyPeakPresentation(day);
-    const aria = [formatDateShort(day.date), formatWeekday(day.date), mm === null ? "雨量缺失" : `${formatNumber(mm)} 毫米`, peak.aria, popAria, isRain ? "雨日" : "非雨日", "点击查看当天降雨动画"].join(" · ");
+    const aria = [formatDateShort(day.date), formatWeekday(day.date), mm === null ? "雨量缺失" : `${formatNumber(mm, 2)} 毫米`, peak.aria, popAria, isRain ? "雨日" : "非雨日", "点击查看当天降雨动画"].join(" · ");
     return `
       <button type="button" class="location-day ${isRain ? "is-rain" : ""}" data-rain-date="${escapeHtml(day.date)}" aria-pressed="false" aria-label="${escapeHtml(aria)}">
         <span class="location-day-date">${escapeHtml(formatDateShort(day.date))}<small>${escapeHtml(formatWeekday(day.date))}</small></span>
         <span class="location-day-bar-track" aria-hidden="true">
           <span class="location-day-bar" style="height:${barHeight}px"></span>
         </span>
-        <strong>${escapeHtml(formatNumber(mm))}<small>mm</small></strong>
+        <strong>${escapeHtml(formatNumber(mm, 2))}<small>mm</small></strong>
         <span class="location-day-peak">${escapeHtml(peak.label)}</span>
         <span class="location-day-pop">${escapeHtml(popLabel)}</span>
       </button>`;
@@ -615,7 +615,7 @@ function padHour(hour) {
 function formatRainRate(mm) {
   const value = toFinite(mm);
   if (value === null) return "—";
-  return value > 0 && value < 1 ? value.toFixed(2) : formatNumber(value);
+  return value.toFixed(2);
 }
 
 function rainModelName(model) {
@@ -765,7 +765,7 @@ function openRainPanel(day, model, { autoScroll = true } = {}) {
 
   $("rain-date-title").textContent = `${formatDateShort(day.date)} · ${formatWeekday(day.date)}`;
   $("rain-model-name").textContent = rainModelName(model);
-  $("rain-total-mm").textContent = formatNumber(day.precipitationMm);
+  $("rain-total-mm").textContent = formatNumber(day.precipitationMm, 2);
   const peakNote = $("rain-peak-note");
   if (peakNote) {
     if (!hours) {
@@ -1029,7 +1029,7 @@ function renderLocationReport(report) {
               <strong id="rain-hour-label">00:00</strong>
             </div>
             <div class="rain-stage-reading">
-              <p><strong id="rain-mmh">0.0</strong><span>mm/h</span></p>
+              <p><strong id="rain-mmh">0.00</strong><span>mm/h</span></p>
               <em id="rain-band" data-band="none">无雨</em>
             </div>
           </div>
