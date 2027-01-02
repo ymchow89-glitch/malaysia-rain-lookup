@@ -1045,7 +1045,7 @@ function renderLocationReport(report) {
         </div>
         <p class="rain-caption" id="rain-caption">${escapeHtml(RAIN_CAPTION_BASE)}</p>
       </section>
-      <p class="location-credit">地点搜索：OpenStreetMap Nominatim（有匹配时优先），无结果时回退 Open-Meteo 地名库；坐标也可来自经纬度输入、Google Maps 链接解析或 Leaflet + OpenStreetMap 地图选点（Google 链接仅在浏览器本地提取坐标，不调用 Google API）。预报：Open-Meteo（主判据：ECMWF AIFS Single）、Google DeepMind WeatherNext 3 集合均值（经 Open-Meteo Ensemble API）与 NCEP HGEFS 0.25° 集合平均。逐日卡片中的“雨峰 / 零星 HH:00”是该模型以马来西亚当地时间计、当天逐小时雨量最大的时段（并列取较早小时；小时数据不足时显示“时段 —”）。数据为模型或格点估算，不是当地雨量计实测。生成于 ${escapeHtml(formatMYT(report.fetchedAt))} MYT。</p>
+      <p class="location-credit">地点搜索：OpenStreetMap Nominatim（有匹配时优先），无结果时回退 Open-Meteo 地名库；坐标也可来自经纬度输入、Google Maps 链接解析或 Leaflet + OpenStreetMap 地图选点（Google 链接仅在浏览器本地提取坐标，不调用 Google API）。预报：Open-Meteo（主判据：ECMWF AIFS Single；对比模式：NCEP HGEFS 0.25° 集合平均、UKMO Global Deterministic 10 km、JMA GSM、NCEP AIGFS 0.25°、CMA GRAPES Global）与 Google DeepMind WeatherNext 3 集合均值（经 Open-Meteo Ensemble API）。逐日卡片中的“雨峰 / 零星 HH:00”是该模型以马来西亚当地时间计、当天逐小时雨量最大的时段（并列取较早小时；小时数据不足时显示“时段 —”）。数据为模型或格点估算，不是当地雨量计实测。生成于 ${escapeHtml(formatMYT(report.fetchedAt))} MYT。</p>
     </div>`;
   result.hidden = false;
   bindDaysScrollControls();

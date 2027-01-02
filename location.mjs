@@ -41,8 +41,16 @@ const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
 const ENSEMBLE_URL = "https://ensemble-api.open-meteo.com/v1/ensemble";
 const DAY_MS = 86_400_000;
 const PRIMARY_MODEL_KEY = "ecmwf_aifs025_single";
-const COMPARISON_FORECAST_KEYS = Object.freeze(["ncep_hgefs025_ensemble_mean"]);
-const MINIMUM_PARTIAL_COMPARISON_DAYS = 7;
+const COMPARISON_FORECAST_KEYS = Object.freeze([
+  "ncep_hgefs025_ensemble_mean",
+  "ukmo_global_deterministic_10km",
+  "jma_gsm",
+  "ncep_aigfs025",
+  "cma_grapes_global",
+]);
+// CMA GRAPES Global currently returns only about five days. Keep shorter
+// partial tracks visible, without ever treating them as a full 15-day result.
+const MINIMUM_PARTIAL_COMPARISON_DAYS = 3;
 
 export const COMPARISON_MODELS = Object.freeze([
   Object.freeze({
@@ -73,6 +81,42 @@ export const COMPARISON_MODELS = Object.freeze([
     isPrimary: false,
     hasPop: false,
     isEnsembleMean: true,
+  }),
+  Object.freeze({
+    key: "ukmo_global_deterministic_10km",
+    label: "UKMO Global Deterministic 10 km",
+    shortLabel: "UKMO Global 10 km",
+    badge: "确定性模式",
+    subtitle: "英国气象局全球 10 km 确定性模式 · 提供逐日雨量及部分降雨概率",
+    isPrimary: false,
+    hasPop: true,
+  }),
+  Object.freeze({
+    key: "jma_gsm",
+    label: "JMA GSM",
+    shortLabel: "JMA GSM",
+    badge: "确定性模式",
+    subtitle: "日本气象厅全球谱模式 · 仅提供逐日雨量",
+    isPrimary: false,
+    hasPop: false,
+  }),
+  Object.freeze({
+    key: "ncep_aigfs025",
+    label: "NCEP AIGFS 0.25°",
+    shortLabel: "AIGFS 0.25°",
+    badge: "AI 确定性模式",
+    subtitle: "NCEP AI 全球预报系统 · 提供逐日雨量与降雨概率",
+    isPrimary: false,
+    hasPop: true,
+  }),
+  Object.freeze({
+    key: "cma_grapes_global",
+    label: "CMA GRAPES Global",
+    shortLabel: "GRAPES Global",
+    badge: "确定性模式",
+    subtitle: "中国气象局全球数值预报模式 · 仅提供逐日雨量",
+    isPrimary: false,
+    hasPop: false,
   }),
 ]);
 
